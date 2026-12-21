@@ -1,139 +1,160 @@
-import React, { useEffect, useState } from 'react';
-import { Trophy, Code2, X, ExternalLink } from 'lucide-react';
-import { getOrgStyle } from '../lib/format';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ExternalLink, X } from 'lucide-react';
+import { formatPrice, formatSpeed, getOrgColor } from '../lib/format';
 
 export default function FloatingBenchmarksWidget() {
   const [data, setData] = useState(null);
+  const [tab, setTab] = useState('iq'); // 'iq' | 'speed' | 'cost'
+  const [showAll10, setShowAll10] = useState(false);
 
   useEffect(() => {
     const api = window.signalDeck;
     if (!api) return;
     api.getData().then((d) => d && setData(d));
     const unsub = api.onDataUpdated((d) => setData(d));
-    return () => unsub && unsub();
+    return () => typeof unsub === 'function' && unsub();
   }, []);
 
-  const topArena = (data?.benchmarks?.lmarena?.models || []).slice(0, 5);
-  const topSwe = (data?.benchmarks?.swebench?.leaderboards?.Verified || []).slice(0, 5);
+  const aa = data?.benchmarks?.artificialAnalysis;
+  const rows = useMemo(() => {
+    let list = [];
+    if (tab === 'speed') list = aa?.top10Speed || [];
+    else if (tab === 'cost') list = aa?.top10Cost || [];
+    else list = aa?.top10Intelligence || [];
+    return showAll10 ? list.slice(0, 10) : list.slice(0, 6);
+  }, [aa, tab, showAll10]);
 
-  const openMain = () => window.signalDeck?.windowControl('open-main');
-  const closeSelf = () => window.signalDeck?.windowControl('close-widget');
+  const maxVal = useMemo(() => {
+    const vals = rows
+      .map((m) => (tab === 'speed' ? m.outputSpeed : tab === 'cost' ? m.blendedPrice : m.intelligenceIndex))
+      .filter((v) => typeof v === 'number' && v > 0);
+    return vals.length ? Math.max(...vals) : 100;
+  }, [rows, tab]);
+
+  const minIq = rows.length ? Math.max(0, Math.min(...rows.map((m) => m.intelligenceIndex)) - 5) : 0;
 
   return (
-    <div className="floating-glass flex h-screen w-screen flex-col overflow-hidden rounded-2xl text-slate-100">
-      {/* Drag Handle Header */}
-      <div className="drag-region flex shrink-0 items-center justify-between border-b border-white/[0.08] px-3 py-2">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-signal-cyan shadow-[0_0_8px_#22D3EE]" />
-          <span className="font-mono text-[10.5px] font-bold uppercase tracking-widest text-white">
-            Benchmark Pulse
-          </span>
-        </div>
-        <div className="no-drag flex items-center gap-1">
+    <div className="h-screen w-screen bg-transparent p-1.5">
+      <div className="floating-hw flex h-full w-full flex-col overflow-hidden">
+        {/* Top Orange Accent Strip */}
+        <div className="h-[3px] w-full shrink-0 bg-[#FF4D1C]" />
+
+        {/* Drag Header */}
+        <div className="drag-region flex items-center justify-between border-b border-[#2A2825] px-3 py-2">
           <button
-            onClick={openMain}
+            onClick={() => window.signalDeck?.windowControl('open-main')}
+            className="no-drag flex items-center gap-2 text-left"
             title="Open SignalDeck"
-            className="rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-cyan-300"
           >
-            <ExternalLink className="h-3 w-3" />
-          </button>
-          <button
-            onClick={closeSelf}
-            title="Hide floating widget"
-            className="rounded p-1 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      </div>
-
-      {/* Body */}
-      <div
-        onClick={openMain}
-        className="flex flex-1 cursor-pointer flex-col justify-between gap-3 overflow-y-auto px-3 py-2.5"
-        title="Click to open SignalDeck"
-      >
-        <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-amber-300">
-              <Trophy className="h-3 w-3" />
-              <span>LMArena Top 5</span>
+            <span className="h-1.5 w-1.5 animate-led-blink rounded-full bg-[#FF4D1C]" />
+            <div>
+              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
+                AA // TOP {showAll10 ? 10 : 6}
+              </div>
+              <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-[#8E897E]">
+                Artificial Analysis Live
+              </div>
             </div>
-            <span className="font-mono text-[9px] text-slate-500">
-              {data?.benchmarks?.lmarena?.snapshotDate || ''}
-            </span>
-          </div>
-          <div className="space-y-1">
-            {topArena.length === 0 ? (
-              <div className="py-2 text-[11px] text-slate-500">Loading Elo rankings...</div>
-            ) : (
-              topArena.map((m) => {
-                const st = getOrgStyle(m.orgLabel);
-                return (
-                  <div
-                    key={m.model}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-2 py-1 hover:bg-white/[0.06]"
-                  >
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="w-4 font-mono text-[10px] font-bold text-amber-300">
-                        {m.rank}
-                      </span>
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: st.dot }}
-                      />
-                      <span className="truncate text-[11px] font-medium text-slate-100">
-                        {m.model}
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {m.deltaRating !== null && m.deltaRating !== 0 && (
-                        <span
-                          className={`font-mono text-[9px] ${
-                            m.deltaRating > 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {m.deltaRating > 0 ? `+${m.deltaRating}` : m.deltaRating}
-                        </span>
-                      )}
-                      <span className="font-mono text-[11px] font-bold tabular-nums text-white">
-                        {m.rating.toFixed(1)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
+          </button>
+
+          <div className="no-drag flex items-center gap-1">
+            <button
+              onClick={() => setShowAll10((v) => !v)}
+              className="hw-key px-1.5 py-0.5 font-mono text-[8px] uppercase"
+              title="Toggle 6 or 10 rows"
+            >
+              {showAll10 ? 'TOP 6' : 'TOP 10'}
+            </button>
+            <button
+              onClick={() => window.signalDeck?.windowControl('open-main')}
+              className="p-1 text-[#8E897E] transition hover:text-[#F4F1EA]"
+              title="Open full dashboard"
+            >
+              <ExternalLink className="h-3 w-3" />
+            </button>
+            <button
+              onClick={() => window.signalDeck?.windowControl('close-widget')}
+              className="p-1 text-[#8E897E] transition hover:text-[#FF4D1C]"
+              title="Hide floating widget"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
         </div>
 
-        <div className="border-t border-white/[0.07] pt-2">
-          <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-cyan-300">
-            <Code2 className="h-3 w-3" />
-            <span>SWE-bench Verified Top 5</span>
-          </div>
-          <div className="space-y-1">
-            {topSwe.length === 0 ? (
-              <div className="py-2 text-[11px] text-slate-500">Loading pass rates...</div>
-            ) : (
-              topSwe.map((m) => (
-                <div
-                  key={`${m.rank}-${m.name}`}
-                  className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-2 py-1 hover:bg-white/[0.06]"
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="w-4 font-mono text-[10px] font-bold text-cyan-300">
-                      {m.rank}
+        {/* Mode Mini-Tabs */}
+        <div className="grid grid-cols-3 gap-1 border-b border-[#23211E] bg-[#121210] p-1.5">
+          {[
+            { id: 'iq', label: 'IQ INDEX' },
+            { id: 'speed', label: 'TOK/S' },
+            { id: 'cost', label: 'LOW $/1M' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`py-1 font-mono text-[9px] uppercase tracking-[0.1em] ${
+                tab === t.id ? 'hw-key-active' : 'hw-key'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Model Telemetry List */}
+        <div className="hw-scroll flex-1 divide-y divide-[#22201D] overflow-y-auto px-3">
+          {rows.length === 0 ? (
+            <div className="py-10 text-center font-mono text-[10px] text-[#7D786E]">
+              Awaiting telemetry...
+            </div>
+          ) : (
+            rows.map((m) => {
+              const color = getOrgColor(m.orgLabel, m.creatorColor);
+              let pct = 15;
+              let readout = '';
+              if (tab === 'speed') {
+                pct = m.outputSpeed ? Math.max(12, (m.outputSpeed / Math.max(1, maxVal)) * 100) : 10;
+                readout = `${formatSpeed(m.outputSpeed)} t/s`;
+              } else if (tab === 'cost') {
+                pct = m.blendedPrice ? Math.max(15, (1 - m.blendedPrice / Math.max(m.blendedPrice, maxVal * 1.1)) * 85 + 15) : 10;
+                readout = formatPrice(m.blendedPrice);
+              } else {
+                pct = Math.max(12, ((m.intelligenceIndex - minIq) / Math.max(1, maxVal - minIq)) * 100);
+                readout = m.intelligenceIndex.toFixed(1);
+              }
+              return (
+                <div key={m.id} className="py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={`w-4 shrink-0 font-mono text-[9.5px] font-bold tabular-nums ${
+                          m.rank === 1 ? 'text-[#FF4D1C]' : 'text-[#7D786E]'
+                        }`}
+                      >
+                        {String(m.rank).padStart(2, '0')}
+                      </span>
+                      <span className="h-3 w-[2.5px] shrink-0" style={{ backgroundColor: color }} />
+                      <span className="truncate text-[11px] font-semibold text-[#F4F1EA]">
+                        {m.shortName}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10.5px] font-bold tabular-nums text-[#F4F1EA]">
+                      {readout}
                     </span>
-                    <span className="truncate text-[11px] text-slate-200">{m.name}</span>
                   </div>
-                  <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-emerald-300">
-                    {m.resolved.toFixed(1)}%
-                  </span>
+                  <div className="hw-tick-track mt-1 h-[4px] w-full overflow-hidden bg-[#0A0A09]">
+                    <div
+                      className="h-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, pct)}%`,
+                        backgroundColor: m.rank === 1 ? '#FF4D1C' : color
+                      }}
+                    />
+                  </div>
                 </div>
-              ))
-            )}
-          </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

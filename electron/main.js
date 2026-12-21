@@ -24,7 +24,7 @@ const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const TRAY_ICON_PATH = path.join(__dirname, '..', 'assets', 'tray.png');
 
 let mainWindow = null;
-let widgetWindows = { benchmarks: null, news: null };
+let widgetWindows = { benchmarks: null, news: null, markets: null };
 let tray = null;
 let isQuitting = false;
 let scheduler = null;
@@ -62,7 +62,7 @@ function loadWindowContent(win, widgetQuery = '') {
 }
 
 function broadcast(channel, payload) {
-  const targets = [mainWindow, widgetWindows.benchmarks, widgetWindows.news];
+  const targets = [mainWindow, widgetWindows.benchmarks, widgetWindows.news, widgetWindows.markets];
   for (const win of targets) {
     if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
       win.webContents.send(channel, payload);
@@ -90,7 +90,7 @@ function createMainWindow() {
     minHeight: 680,
     frame: false,
     transparent: false,
-    backgroundColor: '#090B10',
+    backgroundColor: config.theme === 'carbon' ? '#0F0F0E' : '#F2EEE4',
     title: 'SignalDeck',
     icon: loadSafeIcon(ICON_PATH),
     alwaysOnTop: Boolean(config.alwaysOnTop),
@@ -135,14 +135,18 @@ function showMainWindow() {
 
 function getDefaultWidgetBounds(type, wCfg) {
   const workArea = screen.getPrimaryDisplay().workArea;
-  const width = wCfg.width || (type === 'benchmarks' ? 320 : 340);
-  const height = wCfg.height || (type === 'benchmarks' ? 408 : 228);
+  const width = wCfg.width || 376;
+  const height =
+    wCfg.height || (type === 'benchmarks' ? 416 : type === 'markets' ? 350 : 268);
   const margin = 18;
-  const x = workArea.x + workArea.width - width - margin;
+  const x =
+    type === 'markets'
+      ? workArea.x + margin
+      : workArea.x + workArea.width - width - margin;
   const y =
-    type === 'benchmarks'
+    type === 'benchmarks' || type === 'markets'
       ? workArea.y + margin
-      : workArea.y + margin + 408 + 14;
+      : workArea.y + margin + 416 + 14;
   return { x, y, width, height };
 }
 
@@ -178,7 +182,12 @@ function createFloatingWidget(type) {
     hasShadow: false,
     show: false,
     focusable: true,
-    title: type === 'benchmarks' ? 'SignalDeck — Benchmarks' : 'SignalDeck — News Flash',
+    title:
+      type === 'benchmarks'
+        ? 'SignalDeck — Benchmarks'
+        : type === 'markets'
+        ? 'SignalDeck — Markets'
+        : 'SignalDeck — News Flash',
     icon: loadSafeIcon(ICON_PATH),
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -242,7 +251,7 @@ function setFloatingWidgetEnabled(type, enabled) {
 
 function syncFloatingWidgets() {
   const config = loadConfig();
-  for (const type of ['benchmarks', 'news']) {
+  for (const type of ['benchmarks', 'news', 'markets']) {
     if (config.floatingWidgets?.[type]?.enabled) {
       createFloatingWidget(type);
     } else if (widgetWindows[type] && !widgetWindows[type].isDestroyed()) {
@@ -283,6 +292,12 @@ function buildTrayMenu() {
       type: 'checkbox',
       checked: Boolean(config.floatingWidgets?.news?.enabled),
       click: (item) => setFloatingWidgetEnabled('news', item.checked)
+    },
+    {
+      label: 'Floating Markets Widget',
+      type: 'checkbox',
+      checked: Boolean(config.floatingWidgets?.markets?.enabled),
+      click: (item) => setFloatingWidgetEnabled('markets', item.checked)
     },
     { type: 'separator' },
     {
@@ -339,6 +354,11 @@ function registerIpc() {
     return scheduler.getStatus();
   });
 
+  ipcMain.handle('markets:refresh', async () => {
+    if (!scheduler) return loadCache().markets;
+    return await scheduler.runMarketsOnly();
+  });
+
   ipcMain.handle('scheduler:status', () => {
     return scheduler ? scheduler.getStatus() : { phase: 'idle', isRefreshing: false, nextRefreshAt: null };
   });
@@ -361,7 +381,7 @@ function registerIpc() {
     }
 
     if (patch?.floatingWidgets) {
-      for (const type of ['benchmarks', 'news']) {
+      for (const type of ['benchmarks', 'news', 'markets']) {
         const fwPatch = patch.floatingWidgets[type];
         if (!fwPatch) continue;
         if (fwPatch.enabled !== undefined && fwPatch.enabled !== prev.floatingWidgets?.[type]?.enabled) {
@@ -422,6 +442,7 @@ function registerIpc() {
       case 'close-widget':
         if (senderWin === widgetWindows.benchmarks) setFloatingWidgetEnabled('benchmarks', false);
         else if (senderWin === widgetWindows.news) setFloatingWidgetEnabled('news', false);
+        else if (senderWin === widgetWindows.markets) setFloatingWidgetEnabled('markets', false);
         else senderWin.close();
         break;
       case 'quit':
@@ -512,6 +533,7 @@ app.whenReady().then(() => {
     watchWin('main', mainWindow);
     watchWin('widget:benchmarks', widgetWindows.benchmarks);
     watchWin('widget:news', widgetWindows.news);
+    watchWin('widget:markets', widgetWindows.markets);
 
     setTimeout(() => {
       const report = {
@@ -519,10 +541,13 @@ app.whenReady().then(() => {
         mainWindowReady: Boolean(mainWindow && !mainWindow.isDestroyed()),
         benchmarkWidgetReady: Boolean(widgetWindows.benchmarks && !widgetWindows.benchmarks.isDestroyed()),
         newsWidgetReady: Boolean(widgetWindows.news && !widgetWindows.news.isDestroyed()),
+        marketsWidgetReady: Boolean(widgetWindows.markets && !widgetWindows.markets.isDestroyed()),
         trayReady: Boolean(tray && !tray.isDestroyed()),
         cacheLoaded: Boolean(cache && cache.lastUpdated),
+        aaCount: cache?.benchmarks?.artificialAnalysis?.top10Intelligence?.length || 0,
         lmarenaCount: cache?.benchmarks?.lmarena?.totalModels || 0,
-        sweVerifiedCount: cache?.benchmarks?.swebench?.leaderboards?.Verified?.length || 0,
+        cryptoCount: cache?.markets?.crypto?.length || 0,
+        stocksCount: cache?.markets?.stocks?.length || 0,
         newsCount: cache?.news?.length || 0,
         errors
       };

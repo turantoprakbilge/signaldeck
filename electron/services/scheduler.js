@@ -4,6 +4,7 @@
 
 const { loadCache, saveCache, loadConfig } = require('./store');
 const { fetchAllBenchmarks } = require('./benchmarksFetcher');
+const { fetchAllMarkets } = require('./marketsFetcher');
 const { fetchNews } = require('./newsFetcher');
 const { summarizeArticles, generateHourlyBrief } = require('./antigravitySummarizer');
 
@@ -104,25 +105,41 @@ class RefreshScheduler {
     try {
       this.emitProgress({ phase: 'starting', message: `Refreshing intelligence (${reason})...`, current: 0, total: 0 });
 
-      // 1. Fetch benchmarks & news feeds in parallel
-      const [benchRes, newsRes] = await Promise.all([
+      // 1. Fetch benchmarks, markets & news feeds in parallel
+      const [benchRes, marketsRes, newsRes] = await Promise.all([
         fetchAllBenchmarks((p) => this.emitProgress(p)),
+        fetchAllMarkets((p) => this.emitProgress(p)),
         fetchNews({ limit: 15 }, (p) => this.emitProgress(p))
       ]);
 
       if (benchRes.errors?.length) errors.push(...benchRes.errors);
+      if (marketsRes.errors?.length) errors.push(...marketsRes.errors);
       if (newsRes.errors?.length) errors.push(...newsRes.errors);
+
+      // Persist markets (preserve previous non-empty quotes on transient failure)
+      const prevMarkets = cache.markets || { crypto: [], stocks: [], fetchedAt: null };
+      cache.markets = {
+        crypto: marketsRes.crypto?.length ? marketsRes.crypto : prevMarkets.crypto || [],
+        stocks: marketsRes.stocks?.length ? marketsRes.stocks : prevMarkets.stocks || [],
+        fetchedAt: marketsRes.fetchedAt || prevMarkets.fetchedAt
+      };
 
       // Persist fresh benchmarks right away
       let benchmarksChanged = false;
+      if (benchRes.artificialAnalysis) {
+        if (
+          benchRes.artificialAnalysis.top10Intelligence?.[0]?.id !==
+          cache.benchmarks?.artificialAnalysis?.top10Intelligence?.[0]?.id
+        ) {
+          benchmarksChanged = true;
+        }
+        cache.benchmarks.artificialAnalysis = benchRes.artificialAnalysis;
+      }
       if (benchRes.lmarena) {
         if (benchRes.lmarena.models[0]?.model !== cache.benchmarks?.lmarena?.models?.[0]?.model) {
           benchmarksChanged = true;
         }
         cache.benchmarks.lmarena = benchRes.lmarena;
-      }
-      if (benchRes.swebench) {
-        cache.benchmarks.swebench = benchRes.swebench;
       }
       if (benchRes.openrouter) {
         cache.benchmarks.openrouter = benchRes.openrouter;
@@ -130,9 +147,9 @@ class RefreshScheduler {
       if (benchRes.epoch) {
         cache.benchmarks.epoch = benchRes.epoch;
       }
-      if (benchRes.pareto) {
-        cache.benchmarks.pareto = benchRes.pareto;
-      }
+      delete cache.benchmarks.swebench;
+      delete cache.benchmarks.pareto;
+      cache.version = 2;
       cache.lastBenchmarksUpdated = new Date().toISOString();
 
       // 2. Summarize only NEW articles with local Antigravity (`agy.exe`)
@@ -214,6 +231,20 @@ class RefreshScheduler {
       this.onComplete(cache, { reason, error: err.message });
       return cache;
     }
+  }
+
+  async runMarketsOnly() {
+    const cache = loadCache();
+    const res = await fetchAllMarkets();
+    const prev = cache.markets || { crypto: [], stocks: [], fetchedAt: null };
+    cache.markets = {
+      crypto: res.crypto?.length ? res.crypto : prev.crypto || [],
+      stocks: res.stocks?.length ? res.stocks : prev.stocks || [],
+      fetchedAt: res.fetchedAt || new Date().toISOString()
+    };
+    saveCache(cache);
+    this.onComplete(cache, { reason: 'markets-ping', errors: res.errors || [] });
+    return cache.markets;
   }
 }
 

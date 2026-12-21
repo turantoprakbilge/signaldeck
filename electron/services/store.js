@@ -6,50 +6,73 @@ const CACHE_PATH = path.join(DATA_DIR, 'cache.json');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
 const DEFAULT_CONFIG = {
+  theme: 'broadsheet',
   refreshIntervalMinutes: 60,
   autoRefreshEnabled: true,
   notificationsEnabled: true,
   alwaysOnTop: false,
   widgets: {
     briefing: true,
+    artificialAnalysis: true,
+    markets: true,
     lmarena: true,
-    swebench: true,
-    pareto: true,
     news: true,
     modelDrops: true
   },
   floatingWidgets: {
     benchmarks: {
       enabled: true,
-      opacity: 0.94,
+      opacity: 0.96,
       x: null,
       y: null,
-      width: 320,
-      height: 410
+      width: 376,
+      height: 416
     },
     news: {
       enabled: true,
-      opacity: 0.94,
+      opacity: 0.96,
       x: null,
       y: null,
-      width: 340,
-      height: 230
+      width: 376,
+      height: 268
+    },
+    markets: {
+      enabled: false,
+      opacity: 0.96,
+      x: null,
+      y: null,
+      width: 376,
+      height: 350
     }
   }
 };
 
 const DEFAULT_CACHE = {
-  version: 1,
+  version: 2,
   lastUpdated: null,
   lastBenchmarksUpdated: null,
   lastNewsUpdated: null,
   lastBriefUpdated: null,
   benchmarks: {
+    artificialAnalysis: {
+      meta: { source: 'Artificial Analysis', indexVersion: 'Intelligence Index v5.1', totalModels: 0 },
+      top10Intelligence: [],
+      top10Families: [],
+      top10Speed: [],
+      top10Value: [],
+      top10Cost: [],
+      top10Latency: [],
+      scatterModels: [],
+      models: []
+    },
     lmarena: { snapshotDate: null, previousDate: null, totalModels: 0, models: [] },
-    swebench: { leaderboards: {} },
     openrouter: { totalModels: 0, models: [] },
-    epoch: { totalModels: 0, recentDrops: [] },
-    pareto: { points: [], frontierIds: [] }
+    epoch: { totalModels: 0, recentDrops: [] }
+  },
+  markets: {
+    crypto: [],
+    stocks: [],
+    fetchedAt: null
   },
   news: [],
   hourlyBrief: null,

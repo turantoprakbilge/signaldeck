@@ -1,238 +1,247 @@
 import React from 'react';
-import {
-  X,
-  Sparkles,
-  Trophy,
-  Code2,
-  ScatterChart,
-  Newspaper,
-  Rocket,
-  Monitor,
-  Clock,
-  Bell,
-  Power
-} from 'lucide-react';
+import { X, Sun, Moon, Bell, BellOff, Clock } from 'lucide-react';
 
 const IN_APP_WIDGETS = [
-  { id: 'briefing', label: 'Antigravity Hourly Briefing', desc: 'Executive 3-bullet intelligence dispatch', icon: Sparkles },
-  { id: 'lmarena', label: 'LMArena Frontier Leaderboard', desc: 'Live Elo rankings, deltas & lab filters', icon: Trophy },
-  { id: 'swebench', label: 'SWE-bench Coding Arena', desc: 'Verified, Lite, Multilingual & Multimodal', icon: Code2 },
-  { id: 'pareto', label: 'Intelligence vs. Cost Plot', desc: 'Interactive Pareto frontier scatter chart', icon: ScatterChart },
-  { id: 'news', label: 'Zero-Click Tech & AI News', desc: 'Full agy-summarized feed with Signal Score', icon: Newspaper },
-  { id: 'modelDrops', label: 'Frontier Model Radar', desc: 'Latest Epoch AI & OpenRouter releases', icon: Rocket }
+  { id: 'artificialAnalysis', label: 'Artificial Analysis Top 10 Deck', desc: 'Matrix, 5-axis radar & Pareto map' },
+  { id: 'markets', label: 'Tech & Crypto Markets', desc: 'BTC, ETH, SOL, XRP + 10 AI bellwethers' },
+  { id: 'briefing', label: 'Antigravity Hourly Briefing', desc: 'Executive editorial lede & watch note' },
+  { id: 'news', label: 'Zero-Click News Broadsheet', desc: 'Local agy.exe summaries & impact bullets' },
+  { id: 'lmarena', label: 'LMArena Cross-Check', desc: 'Human-preference Elo rankings & deltas' },
+  { id: 'modelDrops', label: 'Release Ledger', desc: 'Recent Epoch AI & OpenRouter model drops' }
 ];
 
-const INTERVAL_OPTIONS = [
-  { value: 30, label: '30m' },
-  { value: 60, label: '1h' },
-  { value: 120, label: '2h' },
-  { value: 360, label: '6h' }
-];
+const INTERVALS = [30, 60, 120, 360];
 
-export default function WidgetDrawer({ open, onClose, config, onToggleInApp, onToggleFloating, onUpdateConfig }) {
+export default function WidgetDrawer({
+  open,
+  config,
+  onClose,
+  onToggleInApp,
+  onToggleFloating,
+  onUpdateConfig
+}) {
   if (!open) return null;
 
-  const widgets = config?.widgets || {};
-  const floating = config?.floatingWidgets || {};
+  const w = config?.widgets || {};
+  const fw = config?.floatingWidgets || {};
+  const isCarbon = config?.theme === 'carbon';
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px]" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="flex-1 bg-black/35 backdrop-blur-[1px]" onClick={onClose} />
       <aside
-        className="flex h-full w-[360px] flex-col border-l border-white/10 bg-obsidian-900/98 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="flex h-full w-full max-w-[340px] flex-col border-l-2 shadow-2xl"
+        style={{
+          backgroundColor: 'var(--sd-drawer-bg)',
+          borderColor: 'var(--sd-rule)',
+          color: 'var(--sd-ink)'
+        }}
       >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
+        <div
+          className="rule-double-b flex items-center justify-between px-4 py-3"
+          style={{ borderColor: 'var(--sd-rule)' }}
+        >
           <div>
-            <h2 className="text-[15px] font-bold text-white">Widgets & Mission Control</h2>
-            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-              All changes persist automatically
-            </p>
+            <div className="font-mono text-[10.5px] font-bold uppercase tracking-[0.16em]">
+              Control Deck
+            </div>
+            <div
+              className="font-mono text-[9px] uppercase tracking-[0.1em]"
+              style={{ color: 'var(--sd-ink-muted)' }}
+            >
+              Theme, Widgets & Scheduler
+            </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
-          >
-            <X className="h-4 w-4" />
+          <button onClick={onClose} className="keycap-btn p-1.5">
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-          {/* Floating Desktop Widgets */}
-          <section>
-            <div className="mb-3 flex items-center gap-2">
-              <Monitor className="h-3.5 w-3.5 text-signal-cyan" />
-              <h3 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-cyan-300">
-                Floating Desktop Widgets
-              </h3>
+        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          {/* Theme */}
+          <div>
+            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+              Surface Theme
             </div>
-            <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => onUpdateConfig({ theme: 'broadsheet' })}
+                className={`flex items-center justify-center gap-1.5 border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] transition ${
+                  !isCarbon
+                    ? 'border-[#151412] bg-[#151412] text-[#F4F1EA]'
+                    : 'opacity-65 hover:opacity-100'
+                }`}
+                style={isCarbon ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+              >
+                <Sun className="h-3.5 w-3.5" />
+                Broadsheet
+              </button>
+              <button
+                onClick={() => onUpdateConfig({ theme: 'carbon' })}
+                className={`flex items-center justify-center gap-1.5 border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] transition ${
+                  isCarbon
+                    ? 'border-[#FF4D1C] bg-[#FF4D1C] text-[#0F0F0E]'
+                    : 'opacity-65 hover:opacity-100'
+                }`}
+                style={!isCarbon ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+              >
+                <Moon className="h-3.5 w-3.5" />
+                Carbon
+              </button>
+            </div>
+          </div>
+
+          {/* Floating Desktop Widgets */}
+          <div>
+            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+              Floating Desktop Widgets
+            </div>
+            <div className="space-y-2.5">
               {[
-                { key: 'benchmarks', title: 'Benchmark Pulse Widget', sub: 'Top 5 LMArena & SWE-bench always-on-top card' },
-                { key: 'news', title: 'News Brief Flash Widget', sub: 'Cycling Antigravity headlines + why it matters' }
-              ].map((fw) => {
-                const cfg = floating[fw.key] || { enabled: true, opacity: 0.94 };
+                { id: 'benchmarks', label: 'Artificial Analysis Pulse', desc: 'Always-on-top IQ/Speed/Cost card' },
+                { id: 'news', label: 'News Brief Index Card', desc: 'Cycling Antigravity summaries' },
+                { id: 'markets', label: 'Markets Ticker Card', desc: 'Live BTC, ETH, SOL, XRP & Tech 10' }
+              ].map((item) => {
+                const entry = fw[item.id] || { enabled: true, opacity: 0.96 };
                 return (
-                  <div key={fw.key} className="rounded-xl border border-white/[0.08] bg-obsidian-800/70 p-3.5">
-                    <div className="flex items-center justify-between gap-3">
+                  <div
+                    key={item.id}
+                    className="border p-2.5"
+                    style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
                       <div>
-                        <div className="text-[13px] font-semibold text-slate-100">{fw.title}</div>
-                        <div className="text-[11px] text-slate-400">{fw.sub}</div>
+                        <div className="text-[12px] font-semibold">{item.label}</div>
+                        <div className="font-mono text-[9px]" style={{ color: 'var(--sd-ink-muted)' }}>
+                          {item.desc}
+                        </div>
                       </div>
                       <button
-                        onClick={() => onToggleFloating(fw.key, !cfg.enabled)}
-                        className={`relative h-5 w-10 shrink-0 rounded-full transition ${
-                          cfg.enabled ? 'bg-cyan-500' : 'bg-slate-700'
+                        onClick={() => onToggleFloating(item.id, !entry.enabled)}
+                        className={`px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
+                          entry.enabled
+                            ? 'bg-[#FF4D1C] text-[#FAF7F0]'
+                            : 'border opacity-60'
                         }`}
+                        style={!entry.enabled ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
                       >
-                        <span
-                          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition ${
-                            cfg.enabled ? 'left-5' : 'left-0.5'
-                          }`}
-                        />
+                        {entry.enabled ? 'ON' : 'OFF'}
                       </button>
                     </div>
-                    <div className="mt-3 flex items-center gap-3">
-                      <span className="font-mono text-[10px] uppercase text-slate-400">Opacity</span>
+                    <div className="mt-2.5 flex items-center gap-2 font-mono text-[9px]">
+                      <span style={{ color: 'var(--sd-ink-muted)' }}>OPACITY</span>
                       <input
                         type="range"
                         min="0.5"
                         max="1"
                         step="0.02"
-                        value={cfg.opacity ?? 0.94}
+                        value={entry.opacity ?? 0.96}
                         onChange={(e) =>
                           onUpdateConfig({
-                            floatingWidgets: { [fw.key]: { opacity: parseFloat(e.target.value) } }
+                            floatingWidgets: { [item.id]: { opacity: parseFloat(e.target.value) } }
                           })
                         }
-                        className="h-1 flex-1 cursor-pointer accent-cyan-400"
+                        className="flex-1 accent-[#FF4D1C]"
                       />
-                      <span className="w-9 text-right font-mono text-[10px] tabular-nums text-slate-300">
-                        {Math.round((cfg.opacity ?? 0.94) * 100)}%
+                      <span className="w-8 text-right tabular-nums">
+                        {Math.round((entry.opacity ?? 0.96) * 100)}%
                       </span>
                     </div>
                   </div>
                 );
               })}
             </div>
-          </section>
+          </div>
 
-          {/* In-App Bento Widgets */}
-          <section>
-            <h3 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-widest text-amber-300">
-              In-App Bento Widgets
-            </h3>
-            <div className="space-y-2">
-              {IN_APP_WIDGETS.map((w) => {
-                const Icon = w.icon;
-                const enabled = widgets[w.id] !== false;
+          {/* In-App Modules */}
+          <div>
+            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+              In-App Modules
+            </div>
+            <div className="divide-y border" style={{ borderColor: 'var(--sd-rule-soft)' }}>
+              {IN_APP_WIDGETS.map((item) => {
+                const enabled = w[item.id] !== false;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2.5"
+                    style={{
+                      backgroundColor: 'var(--sd-surface)',
+                      borderColor: 'var(--sd-rule-faint)'
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[12px] font-semibold">{item.label}</div>
+                      <div className="truncate font-mono text-[9px]" style={{ color: 'var(--sd-ink-muted)' }}>
+                        {item.desc}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => onToggleInApp(item.id, !enabled)}
+                      className={`shrink-0 px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
+                        enabled ? 'bg-[#151412] text-[#F4F1EA]' : 'border opacity-55'
+                      }`}
+                      style={!enabled ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+                    >
+                      {enabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Refresh Cadence */}
+          <div>
+            <div className="mb-2 flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+              <Clock className="h-3 w-3" />
+              Auto-Refresh Interval
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {INTERVALS.map((mins) => {
+                const active = (config?.refreshIntervalMinutes || 60) === mins;
                 return (
                   <button
-                    key={w.id}
-                    onClick={() => onToggleInApp(w.id, !enabled)}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
-                      enabled
-                        ? 'border-white/12 bg-obsidian-800/80 hover:border-white/20'
-                        : 'border-white/[0.05] bg-obsidian-950/60 opacity-60 hover:opacity-85'
+                    key={mins}
+                    onClick={() => onUpdateConfig({ refreshIntervalMinutes: mins })}
+                    className={`border py-1.5 font-mono text-[10px] font-bold ${
+                      active ? 'border-[#FF4D1C] bg-[#FF4D1C] text-[#FAF7F0]' : 'opacity-70 hover:opacity-100'
                     }`}
+                    style={!active ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className={`rounded-lg p-1.5 ${enabled ? 'bg-amber-500/15 text-amber-300' : 'bg-white/5 text-slate-500'}`}>
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <div className="text-[12.5px] font-semibold text-slate-100">{w.label}</div>
-                        <div className="text-[10.5px] text-slate-400">{w.desc}</div>
-                      </div>
-                    </div>
-                    <div
-                      className={`h-4 w-8 rounded-full transition ${
-                        enabled ? 'bg-amber-500' : 'bg-slate-700'
-                      } relative shrink-0`}
-                    >
-                      <span
-                        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition ${
-                          enabled ? 'left-4' : 'left-0.5'
-                        }`}
-                      />
-                    </div>
+                    {mins >= 60 ? `${mins / 60}H` : `${mins}M`}
                   </button>
                 );
               })}
             </div>
-          </section>
-
-          {/* Scheduler & Notifications */}
-          <section>
-            <div className="mb-3 flex items-center gap-2">
-              <Clock className="h-3.5 w-3.5 text-emerald-400" />
-              <h3 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-emerald-300">
-                Auto-Refresh Scheduler
-              </h3>
+            <div className="mt-2.5 flex items-center justify-between border px-3 py-2" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em]">
+                Background Sync
+              </span>
+              <button
+                onClick={() => onUpdateConfig({ autoRefreshEnabled: !config?.autoRefreshEnabled })}
+                className={`px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                  config?.autoRefreshEnabled ? 'bg-[#10B981] text-[#0E0E0D]' : 'border opacity-60'
+                }`}
+              >
+                {config?.autoRefreshEnabled ? 'ACTIVE' : 'PAUSED'}
+              </button>
             </div>
-            <div className="space-y-3 rounded-xl border border-white/[0.08] bg-obsidian-800/70 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[12.5px] text-slate-200">Hourly Background Sync</span>
-                <button
-                  onClick={() => onUpdateConfig({ autoRefreshEnabled: !config?.autoRefreshEnabled })}
-                  className={`relative h-5 w-10 rounded-full transition ${
-                    config?.autoRefreshEnabled !== false ? 'bg-emerald-500' : 'bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${
-                      config?.autoRefreshEnabled !== false ? 'left-5' : 'left-0.5'
-                    }`}
-                  />
-                </button>
-              </div>
-              <div>
-                <div className="mb-1.5 font-mono text-[10px] uppercase text-slate-400">Interval</div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {INTERVAL_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      onClick={() => onUpdateConfig({ refreshIntervalMinutes: opt.value })}
-                      className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                        (config?.refreshIntervalMinutes || 60) === opt.value
-                          ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40'
-                          : 'bg-obsidian-950/70 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5">
-                <div className="flex items-center gap-2 text-[12px] text-slate-300">
-                  <Bell className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Desktop notifications</span>
-                </div>
-                <button
-                  onClick={() => onUpdateConfig({ notificationsEnabled: !config?.notificationsEnabled })}
-                  className={`relative h-5 w-10 rounded-full transition ${
-                    config?.notificationsEnabled !== false ? 'bg-emerald-500' : 'bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${
-                      config?.notificationsEnabled !== false ? 'left-5' : 'left-0.5'
-                    }`}
-                  />
-                </button>
-              </div>
+            <div className="mt-2 flex items-center justify-between border px-3 py-2" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
+              <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em]">
+                {config?.notificationsEnabled ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3 opacity-50" />}
+                Alerts
+              </span>
+              <button
+                onClick={() => onUpdateConfig({ notificationsEnabled: !config?.notificationsEnabled })}
+                className={`px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                  config?.notificationsEnabled ? 'bg-[#151412] text-[#F4F1EA]' : 'border opacity-60'
+                }`}
+              >
+                {config?.notificationsEnabled ? 'ON' : 'OFF'}
+              </button>
             </div>
-          </section>
-        </div>
-
-        <div className="border-t border-white/[0.08] px-5 py-3">
-          <button
-            onClick={() => window.signalDeck?.windowControl('quit')}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 py-2 text-[12px] font-semibold text-rose-300 transition hover:bg-rose-500/20"
-          >
-            <Power className="h-3.5 w-3.5" />
-            <span>Quit SignalDeck Completely</span>
-          </button>
+          </div>
         </div>
       </aside>
     </div>

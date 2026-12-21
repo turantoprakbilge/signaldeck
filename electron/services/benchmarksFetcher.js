@@ -1,30 +1,30 @@
 /**
  * Live benchmark fetchers & parsers for:
- *  - LMArena text leaderboard CSV
- *  - SWE-bench official leaderboards JSON
- *  - OpenRouter models API (live pricing & context windows)
+ *  - Artificial Analysis Leaderboard (Intelligence Index v5.1, Speed, Latency, Cost, Sub-Benchmarks)
+ *  - LMArena text leaderboard CSV (human-preference Elo cross-check)
+ *  - OpenRouter models API (recent model drops & pricing)
  *  - Epoch AI notable models CSV (RFC-4180 multiline-safe parser)
- *  - Pareto Frontier Elo-vs-Cost joiner
  */
 
 const ENDPOINTS = {
+  artificialAnalysis: 'https://artificialanalysis.ai/leaderboards/models',
   lmarena: 'https://raw.githubusercontent.com/arielshakaramiro/llm-leaderboard-tracker/main/data/text.csv',
-  swebench: 'https://raw.githubusercontent.com/SWE-bench/swe-bench.github.io/master/data/leaderboards.json',
   openrouter: 'https://openrouter.ai/api/v1/models',
   epoch: 'https://epoch.ai/data/notable_ai_models.csv'
 };
 
-const FETCH_TIMEOUT_MS = 20000;
+const FETCH_TIMEOUT_MS = 25000;
 
-async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
+async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS, accept = 'application/json, text/csv, text/plain, */*') {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'SignalDeck/1.0 (Desktop Mission Control)',
-        'Accept': 'application/json, text/csv, text/plain, */*'
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: accept
       }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -123,10 +123,290 @@ function normalizeOrg(rawOrg) {
   return rawOrg.split(',')[0].trim();
 }
 
+function isNum(val) {
+  return typeof val === 'number' && Number.isFinite(val);
+}
+
 function toFiniteNumber(val) {
   if (val === null || val === undefined || val === '') return null;
   const n = Number(val);
   return Number.isFinite(n) ? n : null;
+}
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function numOrNull(val, decimals = 1) {
+  const n = toFiniteNumber(val);
+  if (n === null) return null;
+  const f = Math.pow(10, decimals);
+  return Math.round(n * f) / f;
+}
+
+function pctOrNull(val) {
+  const n = toFiniteNumber(val);
+  if (n === null) return null;
+  // AA sub-benchmark scores are decimals in 0..1 (e.g. 0.4876 -> 48.8)
+  const scaled = n <= 1.01 ? n * 100 : n;
+  return round1(scaled);
+}
+
+/**
+ * Extracts a balanced JSON array starting at `startIndex` (which must be '[').
+ */
+function extractJsonArray(text, startIndex) {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = startIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+    } else {
+      if (ch === '"') inStr = true;
+      else if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          return text.slice(startIndex, i + 1);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Fetches & parses live Artificial Analysis leaderboard models directly from the
+ * Next.js RSC payload on artificialanalysis.ai/leaderboards/models (zero API key required).
+ */
+async function fetchArtificialAnalysis() {
+  const res = await fetchWithTimeout(
+    ENDPOINTS.artificialAnalysis,
+    30000,
+    'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+  );
+  const html = await res.text();
+
+  const chunks = [];
+  const re = /self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g;
+  let match;
+  while ((match = re.exec(html)) !== null) {
+    try {
+      chunks.push(JSON.parse('"' + match[1] + '"'));
+    } catch {
+      // skip malformed chunk
+    }
+  }
+  const full = chunks.join('\n');
+  if (!full) {
+    throw new Error('Artificial Analysis page contained no Next.js RSC payload');
+  }
+
+  // Locate the models array containing modelCreatorName
+  let searchPos = 0;
+  let rawModels = null;
+  while ((searchPos = full.indexOf('"modelCreatorName"', searchPos)) !== -1) {
+    const start = full.lastIndexOf('[{"id":', searchPos);
+    if (start >= 0) {
+      const jsonStr = extractJsonArray(full, start);
+      if (jsonStr) {
+        try {
+          const parsed = JSON.parse(jsonStr);
+          if (Array.isArray(parsed) && parsed.length >= 20 && parsed.some((x) => isNum(x?.intelligenceIndex))) {
+            rawModels = parsed;
+            break;
+          }
+        } catch {
+          // try next occurrence
+        }
+      }
+    }
+    searchPos += 20;
+  }
+
+  if (!rawModels) {
+    throw new Error('Could not locate Artificial Analysis models JSON array in RSC payload');
+  }
+
+  // Detect index version label if present in page copy
+  const verMatch = full.match(/Intelligence Index (v\d+(?:\.\d+)*)/);
+  const indexVersion = verMatch ? `Intelligence Index ${verMatch[1]}` : 'Intelligence Index v5.1';
+
+  const normalized = rawModels
+    .filter((m) => m && !m.deprecated && isNum(toFiniteNumber(m.intelligenceIndex)))
+    .map((m) => {
+      const iq = round1(Number(m.intelligenceIndex));
+      const priceInput = numOrNull(m.price1mInputTokens, 3);
+      const priceOutput = numOrNull(m.price1mOutputTokens, 3);
+      const blendedPrice =
+        priceInput !== null && priceOutput !== null
+          ? round2((3 * priceInput + priceOutput) / 4)
+          : null;
+      const ttftRaw = toFiniteNumber(m.timeToFirstAnswerToken ?? m.timeToFirstToken);
+      const timePerTaskSec = toFiniteNumber(m.intelligenceIndexTimePerTask);
+      const outputSpeed = numOrNull(m.outputSpeed, 1);
+      const creatorRaw = m.modelCreatorName || 'Unknown';
+      const creator = normalizeOrg(creatorRaw);
+
+      return {
+        id: String(m.id || m.shortName || m.name),
+        name: String(m.name || m.shortName || 'Unknown'),
+        shortName: String(m.shortName || m.name || 'Unknown'),
+        releaseSlug: String(m.release?.slug || m.shortName || m.name),
+        releaseName: String(m.release?.name || m.shortName || m.name),
+        creator: creatorRaw,
+        orgLabel: creator,
+        creatorColor: m.modelCreatorColor || '#FF4D1C',
+        intelligenceIndex: iq,
+        omniscience: numOrNull(m.omniscience, 1),
+        outputSpeed: outputSpeed !== null && outputSpeed > 0 ? outputSpeed : null,
+        ttft: ttftRaw !== null && ttftRaw > 0 ? round1(ttftRaw) : null,
+        priceInput,
+        priceOutput,
+        blendedPrice,
+        valueScore:
+          blendedPrice !== null && blendedPrice > 0
+            ? round1(iq / Math.sqrt(blendedPrice))
+            : null,
+        costPerTask: numOrNull(m.intelligenceIndexCostPerTask, 2),
+        timePerTaskMin: timePerTaskSec !== null && timePerTaskSec > 0 ? round1(timePerTaskSec / 60) : null,
+        contextWindow: numOrNull(m.contextWindowTokens, 0),
+        isReasoning: Boolean(m.isReasoning),
+        isOpenWeights: Boolean(m.isOpenWeights),
+        priceClass: m.priceClass || null,
+        subScores: {
+          frontierCode: pctOrNull(m.scores?.['frontiercode-2-0']),
+          terminalBench: pctOrNull(m.scores?.['terminalbench-4-1']),
+          hleDiamond: pctOrNull(m.scores?.['hle-diamond']),
+          frontierPhysics: pctOrNull(m.scores?.['frontierphysics']),
+          automationBench: pctOrNull(m.scores?.['automationbench-aa']),
+          gdpVal: numOrNull(m.scores?.['gdpval-aa-normalized'], 0)
+        }
+      };
+    })
+    .sort((a, b) => b.intelligenceIndex - a.intelligenceIndex);
+
+  if (normalized.length === 0) {
+    throw new Error('Artificial Analysis parsed zero non-deprecated models with intelligenceIndex');
+  }
+
+  // Deduplicated best variant per model family
+  const familyMap = new Map();
+  for (const m of normalized) {
+    const key = m.releaseSlug.toLowerCase();
+    if (!familyMap.has(key) || m.intelligenceIndex > familyMap.get(key).intelligenceIndex) {
+      familyMap.set(key, m);
+    }
+  }
+  const byFamily = Array.from(familyMap.values()).sort(
+    (a, b) => b.intelligenceIndex - a.intelligenceIndex
+  );
+
+  // Capable floor so tiny weak models don't dominate speed/cost/latency rankings
+  const capableFloor = 35;
+  const capable = normalized.filter((m) => m.intelligenceIndex >= capableFloor);
+  const pool = capable.length >= 15 ? capable : normalized;
+
+  const withRanks = (arr) => arr.map((m, i) => ({ ...m, rank: i + 1 }));
+
+  const top10Intelligence = withRanks(normalized.slice(0, 10));
+  const top10Families = withRanks(byFamily.slice(0, 10));
+  const top10Speed = withRanks(
+    pool
+      .filter((m) => isNum(m.outputSpeed) && m.outputSpeed > 0)
+      .sort((a, b) => b.outputSpeed - a.outputSpeed)
+      .slice(0, 10)
+  );
+  const top10Value = withRanks(
+    pool
+      .filter((m) => isNum(m.valueScore) && isNum(m.blendedPrice) && m.blendedPrice > 0)
+      .sort((a, b) => b.valueScore - a.valueScore)
+      .slice(0, 10)
+  );
+  const top10Cost = withRanks(
+    pool
+      .filter((m) => isNum(m.blendedPrice) && m.blendedPrice > 0)
+      .sort((a, b) => a.blendedPrice - b.blendedPrice || b.intelligenceIndex - a.intelligenceIndex)
+      .slice(0, 10)
+  );
+  const top10Latency = withRanks(
+    pool
+      .filter((m) => isNum(m.ttft) && m.ttft > 0)
+      .sort((a, b) => a.ttft - b.ttft)
+      .slice(0, 10)
+  );
+
+  // Build scatter dataset (top 35 capable distinct families or top variants with price or speed)
+  const scatterBase = byFamily
+    .filter((m) => (isNum(m.blendedPrice) && m.blendedPrice > 0) || (isNum(m.outputSpeed) && m.outputSpeed > 0))
+    .slice(0, 35);
+
+  // Pareto frontier on COST (low blendedPrice + high intelligenceIndex)
+  const costSorted = [...scatterBase]
+    .filter((m) => isNum(m.blendedPrice) && m.blendedPrice > 0)
+    .sort((a, b) => a.blendedPrice - b.blendedPrice || b.intelligenceIndex - a.intelligenceIndex);
+  const paretoCostSet = new Set();
+  let maxIqForCost = -Infinity;
+  for (const m of costSorted) {
+    if (m.intelligenceIndex > maxIqForCost) {
+      maxIqForCost = m.intelligenceIndex;
+      paretoCostSet.add(m.id);
+    }
+  }
+
+  // Pareto frontier on SPEED (high outputSpeed + high intelligenceIndex)
+  const speedSorted = [...scatterBase]
+    .filter((m) => isNum(m.outputSpeed) && m.outputSpeed > 0)
+    .sort((a, b) => b.outputSpeed - a.outputSpeed || b.intelligenceIndex - a.intelligenceIndex);
+  const paretoSpeedSet = new Set();
+  let maxIqForSpeed = -Infinity;
+  for (const m of speedSorted) {
+    if (m.intelligenceIndex > maxIqForSpeed) {
+      maxIqForSpeed = m.intelligenceIndex;
+      paretoSpeedSet.add(m.id);
+    }
+  }
+
+  const scatterModels = scatterBase.map((m) => ({
+    ...m,
+    isParetoCost: paretoCostSet.has(m.id),
+    isParetoSpeed: paretoSpeedSet.has(m.id)
+  }));
+
+  // Keep a lean top 80 list for UI lab filters / variant toggling without bloating cache.json
+  const models = withRanks(normalized.slice(0, 80));
+
+  return {
+    meta: {
+      source: 'Artificial Analysis',
+      url: ENDPOINTS.artificialAnalysis,
+      indexVersion,
+      totalModels: normalized.length,
+      totalFamilies: byFamily.length,
+      withSpeedCount: normalized.filter((m) => isNum(m.outputSpeed)).length,
+      withPriceCount: normalized.filter((m) => isNum(m.blendedPrice)).length,
+      withLatencyCount: normalized.filter((m) => isNum(m.ttft)).length,
+      paretoCostCount: paretoCostSet.size,
+      paretoSpeedCount: paretoSpeedSet.size,
+      fetchedAt: new Date().toISOString()
+    },
+    top10Intelligence,
+    top10Families,
+    top10Speed,
+    top10Value,
+    top10Cost,
+    top10Latency,
+    scatterModels,
+    models
+  };
 }
 
 async function fetchLMArena() {
@@ -134,7 +414,6 @@ async function fetchLMArena() {
   const text = await res.text();
   const rows = parseCSV(text);
 
-  // Group by snapshot date
   const byDate = new Map();
   for (const r of rows) {
     const date = (r.date || '').trim();
@@ -148,7 +427,7 @@ async function fetchLMArena() {
       organization: (r.organization || '').trim(),
       orgLabel: normalizeOrg(r.organization),
       license: (r.license || 'Unknown').trim(),
-      rating: Math.round(rating * 10) / 10,
+      rating: round1(rating),
       ratingLower: toFiniteNumber(r.rating_lower),
       ratingUpper: toFiniteNumber(r.rating_upper),
       votes: toFiniteNumber(r.votes) || 0,
@@ -172,18 +451,19 @@ async function fetchLMArena() {
 
   const latest = byDate
     .get(latestDate)
-    .sort((a, b) => (b.rating - a.rating) || (a.rank - b.rank))
+    .sort((a, b) => b.rating - a.rating || a.rank - b.rank)
     .map((m, idx) => {
       const rank = m.rank > 0 ? m.rank : idx + 1;
       const prev = prevMap.get(m.model);
-      const deltaRating = prev ? Math.round((m.rating - prev.rating) * 10) / 10 : null;
+      const deltaRating = prev ? round1(m.rating - prev.rating) : null;
       const deltaRank = prev && prev.rank > 0 ? prev.rank - rank : null;
       return {
         ...m,
         rank,
-        ci: m.ratingLower !== null && m.ratingUpper !== null
-          ? Math.round(((m.ratingUpper - m.ratingLower) / 2) * 10) / 10
-          : null,
+        ci:
+          m.ratingLower !== null && m.ratingUpper !== null
+            ? round1((m.ratingUpper - m.ratingLower) / 2)
+            : null,
         deltaRating,
         deltaRank,
         isNew: !prev && prevDate !== null
@@ -195,69 +475,6 @@ async function fetchLMArena() {
     previousDate: prevDate,
     totalModels: latest.length,
     models: latest
-  };
-}
-
-function extractOrgFromTags(tags) {
-  if (!Array.isArray(tags)) return null;
-  for (const tag of tags) {
-    if (typeof tag === 'string' && tag.startsWith('Org:')) {
-      return tag.slice(4).trim();
-    }
-  }
-  return null;
-}
-
-async function fetchSWEBench() {
-  const res = await fetchWithTimeout(ENDPOINTS.swebench, 25000);
-  const json = await res.json();
-  if (!Array.isArray(json.leaderboards)) {
-    throw new Error('SWE-bench leaderboards.json missing leaderboards array');
-  }
-
-  const leaderboards = {};
-  for (const board of json.leaderboards) {
-    const key = String(board.name || '').trim();
-    if (!key || !Array.isArray(board.results)) continue;
-
-    const entries = board.results
-      .map((item) => {
-        const resolved = toFiniteNumber(item.resolved);
-        if (resolved === null) return null;
-        const rawOrg =
-          item.model_org ||
-          item.agent_org ||
-          extractOrgFromTags(item.tags) ||
-          '';
-        return {
-          name: item.name || item.model_display || 'Unknown',
-          modelDisplay: item.model_display || null,
-          agent: item.agent || null,
-          org: normalizeOrg(rawOrg),
-          rawOrg: rawOrg || 'Unknown',
-          resolved: Math.round(resolved * 100) / 100,
-          date: item.date || null,
-          modelReleaseDate: item.model_release_date || null,
-          cost: toFiniteNumber(item.cost),
-          instanceCost: toFiniteNumber(item.instance_cost),
-          reasoningEffort: item.reasoning_effort || null,
-          osModel: Boolean(item.os_model),
-          osSystem: Boolean(item.os_system),
-          checked: Boolean(item.checked),
-          site: item.site || null,
-          tags: Array.isArray(item.tags) ? item.tags : []
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.resolved - a.resolved)
-      .map((item, idx) => ({ ...item, rank: idx + 1 }));
-
-    leaderboards[key] = entries;
-  }
-
-  return {
-    availableBoards: Object.keys(leaderboards),
-    leaderboards
   };
 }
 
@@ -274,7 +491,6 @@ async function fetchOpenRouter() {
       const completionPerTok = toFiniteNumber(m.pricing?.completion);
       const inputPer1M = promptPerTok !== null && promptPerTok >= 0 ? promptPerTok * 1_000_000 : null;
       const outputPer1M = completionPerTok !== null && completionPerTok >= 0 ? completionPerTok * 1_000_000 : null;
-      // Blended 3:1 input:output ratio (standard industry benchmark assumption)
       const blendedPer1M =
         inputPer1M !== null && outputPer1M !== null
           ? Math.round(((inputPer1M * 3 + outputPer1M) / 4) * 10000) / 10000
@@ -345,162 +561,42 @@ async function fetchEpochAI() {
   };
 }
 
-/**
- * Clean & tokenize model names to accurately match LMArena entries with OpenRouter pricing.
- */
-function canonicalizeModelName(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/^[^:]+:\s*/, '') // strip OpenRouter "Provider: " prefix
-    .replace(/\([^)]*\)/g, ' ') // strip (High), (Non-Thinking), (0709), (Max)
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\b(preview|latest|exp|experimental|instruct|chat|it|beta|free|thinking|reasoning|high|medium|low|max|xhigh|non-thinking|20\d{6}|20\d{2}-\d{2}-\d{2}|\d{4})\b/g, ' ')
-    .replace(/[-_.:/]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function getCoreSlug(id) {
-  const afterSlash = String(id || '').includes('/') ? id.split('/').slice(1).join('/') : id;
-  return canonicalizeModelName(afterSlash);
-}
-
-function buildModelTokens(str) {
-  return str.split(' ').filter(Boolean);
-}
-
-function matchScore(lmModel, orModel) {
-  // Exclude noisy variants like :free, :exacto, :batch, :extended, :thinking
-  const rawId = orModel.id.toLowerCase();
-  if (rawId.includes(':free') || rawId.includes(':batch') || rawId.includes(':exacto')) return 0;
-
-  const lmNorm = canonicalizeModelName(lmModel.model);
-  const orNameNorm = canonicalizeModelName(orModel.name);
-  const orSlugNorm = getCoreSlug(orModel.id);
-
-  if (!lmNorm || (!orNameNorm && !orSlugNorm)) return 0;
-
-  // Penalize mismatched tier words (mini, flash, nano, pro, opus, sonnet, haiku, lite, turbo, ultra, max)
-  const tierWords = ['mini', 'flash', 'nano', 'lite', 'pro', 'opus', 'sonnet', 'haiku', 'ultra', 'air', 'turbo', 'coder', 'vision'];
-  const lmSet = new Set(buildModelTokens(lmNorm));
-  const orSet = new Set(buildModelTokens(orNameNorm || orSlugNorm));
-  for (const tw of tierWords) {
-    if (lmSet.has(tw) !== orSet.has(tw)) return 0;
-  }
-
-  // Require numeric version tokens to match if present (so gpt 5.2 doesn't match gpt 5.1)
-  const extractVersions = (s) => (s.match(/\d+(?:\.\d+)?/g) || []).join(',');
-  const lmVer = extractVersions(lmModel.model.toLowerCase().replace(/\([^)]*\)/g, ' '));
-  const orVer = extractVersions(orModel.name.toLowerCase().replace(/\([^)]*\)/g, ' '));
-
-  let score = 0;
-  if (lmNorm === orNameNorm || lmNorm === orSlugNorm) {
-    score = 100;
-  } else if (lmVer && orVer && lmVer === orVer) {
-    // Check token overlap
-    let overlap = 0;
-    for (const t of lmSet) if (orSet.has(t)) overlap++;
-    const union = new Set([...lmSet, ...orSet]).size;
-    const jaccard = union > 0 ? overlap / union : 0;
-    if (jaccard >= 0.65) score = Math.round(jaccard * 90);
-  } else if (!lmVer && !orVer) {
-    let overlap = 0;
-    for (const t of lmSet) if (orSet.has(t)) overlap++;
-    const union = new Set([...lmSet, ...orSet]).size;
-    const jaccard = union > 0 ? overlap / union : 0;
-    if (jaccard >= 0.75) score = Math.round(jaccard * 80);
-  }
-
-  // Boost provider alignment
-  if (score > 0 && lmModel.orgLabel && orModel.provider && lmModel.orgLabel === orModel.provider) {
-    score += 12;
-  }
-  return score;
-}
-
-function buildParetoData(lmarenaModels, openrouterModels) {
-  const paidOr = openrouterModels.filter(
-    (m) => m.blendedPer1M !== null && m.blendedPer1M > 0 && m.blendedPer1M < 200
-  );
-
-  const usedOrIds = new Set();
-  const points = [];
-
-  for (const lm of lmarenaModels) {
-    let best = null;
-    let bestScore = 0;
-    for (const orM of paidOr) {
-      const s = matchScore(lm, orM);
-      if (s > bestScore) {
-        bestScore = s;
-        best = orM;
-      }
-    }
-    if (best && bestScore >= 65 && !usedOrIds.has(best.id)) {
-      usedOrIds.add(best.id);
-      points.push({
-        id: `${lm.model}__${best.id}`,
-        lmModel: lm.model,
-        orId: best.id,
-        orName: best.name,
-        org: lm.orgLabel,
-        rank: lm.rank,
-        elo: lm.rating,
-        blendedPer1M: best.blendedPer1M,
-        inputPer1M: best.inputPer1M,
-        outputPer1M: best.outputPer1M,
-        contextLength: best.contextLength,
-        isOpenWeight: best.isOpenWeight,
-        license: lm.license,
-        matchScore: bestScore
-      });
-    }
-  }
-
-  // Compute Pareto frontier: sort ascending by cost; keep points with strictly higher Elo
-  const sortedByCost = [...points].sort((a, b) => a.blendedPer1M - b.blendedPer1M || b.elo - a.elo);
-  let maxEloSoFar = -Infinity;
-  const frontierIds = [];
-  for (const pt of sortedByCost) {
-    if (pt.elo > maxEloSoFar) {
-      maxEloSoFar = pt.elo;
-      frontierIds.push(pt.id);
-    }
-  }
-
-  return {
-    points: points.sort((a, b) => b.elo - a.elo),
-    frontierIds
-  };
-}
-
 async function fetchAllBenchmarks(onProgress = () => {}) {
-  onProgress({ phase: 'benchmarks', message: 'Fetching LMArena, SWE-bench, OpenRouter & Epoch AI...' });
+  onProgress({
+    phase: 'benchmarks',
+    message: 'Pulling Artificial Analysis, LMArena, OpenRouter & Epoch AI...'
+  });
   const errors = [];
 
-  const [lmRes, swRes, orRes, epRes] = await Promise.allSettled([
+  const [aaRes, lmRes, orRes, epRes] = await Promise.allSettled([
+    fetchArtificialAnalysis(),
     fetchLMArena(),
-    fetchSWEBench(),
     fetchOpenRouter(),
     fetchEpochAI()
   ]);
 
-  const lmarena = lmRes.status === 'fulfilled' ? lmRes.value : (errors.push(`LMArena: ${lmRes.reason?.message}`), null);
-  const swebench = swRes.status === 'fulfilled' ? swRes.value : (errors.push(`SWE-bench: ${swRes.reason?.message}`), null);
-  const openrouter = orRes.status === 'fulfilled' ? orRes.value : (errors.push(`OpenRouter: ${orRes.reason?.message}`), null);
-  const epoch = epRes.status === 'fulfilled' ? epRes.value : (errors.push(`Epoch AI: ${epRes.reason?.message}`), null);
-
-  let pareto = null;
-  if (lmarena && openrouter) {
-    pareto = buildParetoData(lmarena.models, openrouter.models);
-  }
+  const artificialAnalysis =
+    aaRes.status === 'fulfilled'
+      ? aaRes.value
+      : (errors.push(`Artificial Analysis: ${aaRes.reason?.message}`), null);
+  const lmarena =
+    lmRes.status === 'fulfilled'
+      ? lmRes.value
+      : (errors.push(`LMArena: ${lmRes.reason?.message}`), null);
+  const openrouter =
+    orRes.status === 'fulfilled'
+      ? orRes.value
+      : (errors.push(`OpenRouter: ${orRes.reason?.message}`), null);
+  const epoch =
+    epRes.status === 'fulfilled'
+      ? epRes.value
+      : (errors.push(`Epoch AI: ${epRes.reason?.message}`), null);
 
   return {
+    artificialAnalysis,
     lmarena,
-    swebench,
     openrouter,
     epoch,
-    pareto,
     errors
   };
 }
@@ -508,10 +604,9 @@ async function fetchAllBenchmarks(onProgress = () => {}) {
 module.exports = {
   ENDPOINTS,
   parseCSV,
+  fetchArtificialAnalysis,
   fetchLMArena,
-  fetchSWEBench,
   fetchOpenRouter,
   fetchEpochAI,
-  buildParetoData,
   fetchAllBenchmarks
 };

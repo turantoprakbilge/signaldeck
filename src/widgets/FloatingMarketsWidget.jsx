@@ -1,0 +1,178 @@
+import React, { useEffect, useState } from 'react';
+import { ExternalLink, RefreshCw, X } from 'lucide-react';
+import { formatPct, formatQuote } from '../lib/format';
+
+function MiniSpark({ points = [], positive = true }) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const w = 48;
+  const h = 16;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = Math.max(1e-9, max - min);
+  const path = points
+    .map((v, i) => {
+      const x = 1 + (i / (points.length - 1)) * (w - 2);
+      const y = 1 + (1 - (v - min) / span) * (h - 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <polyline
+        fill="none"
+        stroke={positive ? '#10B981' : '#FF4D1C'}
+        strokeWidth="1.4"
+        points={path}
+      />
+    </svg>
+  );
+}
+
+export default function FloatingMarketsWidget() {
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState('all'); // 'all' | 'crypto' | 'tech'
+  const [pinging, setPinging] = useState(false);
+
+  useEffect(() => {
+    const api = window.signalDeck;
+    if (!api) return;
+    api.getData().then((d) => d && setData(d));
+    const unsub = api.onDataUpdated((d) => setData(d));
+    return () => typeof unsub === 'function' && unsub();
+  }, []);
+
+  const markets = data?.markets || { crypto: [], stocks: [] };
+  const crypto = markets.crypto || [];
+  const stocks = markets.stocks || [];
+
+  const handlePing = async () => {
+    if (pinging) return;
+    setPinging(true);
+    try {
+      await window.signalDeck?.refreshMarkets?.();
+    } finally {
+      setTimeout(() => setPinging(false), 350);
+    }
+  };
+
+  const rows =
+    tab === 'crypto'
+      ? crypto.map((c) => ({ key: c.id, sym: c.symbol, name: c.name, price: c.price, currency: 'USD', chg: c.change24h, spark: c.sparkline, kind: 'C' }))
+      : tab === 'tech'
+      ? stocks.map((s) => ({ key: s.symbol, sym: s.symbol, name: s.name, price: s.price, currency: s.currency || 'USD', chg: s.change1d, spark: s.sparkline, kind: 'S' }))
+      : [
+          ...crypto.map((c) => ({ key: c.id, sym: c.symbol, name: c.name, price: c.price, currency: 'USD', chg: c.change24h, spark: c.sparkline, kind: 'C' })),
+          ...stocks
+            .filter((s, idx) => idx < 5 || s.symbol === 'ALV.DE')
+            .map((s) => ({ key: s.symbol, sym: s.symbol, name: s.name, price: s.price, currency: s.currency || 'USD', chg: s.change1d, spark: s.sparkline, kind: 'S' }))
+        ];
+
+  return (
+    <div className="h-screen w-screen bg-transparent p-1.5">
+      <div className="floating-hw flex h-full w-full flex-col overflow-hidden">
+        <div className="h-[3px] w-full shrink-0 bg-[#10B981]" />
+
+        <div className="drag-region flex items-center justify-between border-b border-[#2A2825] px-3 py-2">
+          <button
+            onClick={() => window.signalDeck?.windowControl('open-main')}
+            className="no-drag flex items-center gap-2 text-left"
+          >
+            <span className="h-1.5 w-1.5 animate-led-blink rounded-full bg-[#10B981]" />
+            <div>
+              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
+                MKTS // LIVE
+              </div>
+              <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-[#8E897E]">
+                Crypto &amp; Tech Tape
+              </div>
+            </div>
+          </button>
+
+          <div className="no-drag flex items-center gap-1">
+            <button
+              onClick={handlePing}
+              className="p-1 text-[#8E897E] transition hover:text-[#10B981]"
+              title="Refresh quotes"
+            >
+              <RefreshCw className={`h-3 w-3 ${pinging ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              onClick={() => window.signalDeck?.windowControl('open-main')}
+              className="p-1 text-[#8E897E] transition hover:text-[#F4F1EA]"
+              title="Open SignalDeck"
+            >
+              <ExternalLink className="h-3 w-3" />
+            </button>
+            <button
+              onClick={() => window.signalDeck?.windowControl('close-widget')}
+              className="p-1 text-[#8E897E] transition hover:text-[#FF4D1C]"
+              title="Hide markets widget"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1 border-b border-[#23211E] bg-[#121210] p-1.5">
+          {[
+            { id: 'all', label: 'ALL' },
+            { id: 'crypto', label: 'CRYPTO' },
+            { id: 'tech', label: 'STOCKS' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`py-1 font-mono text-[9px] uppercase tracking-[0.1em] ${
+                tab === t.id ? 'hw-key-active' : 'hw-key'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="hw-scroll flex-1 divide-y divide-[#22201D] overflow-y-auto px-3">
+          {rows.length === 0 ? (
+            <div className="py-10 text-center font-mono text-[10px] text-[#7D786E]">
+              Awaiting quotes...
+            </div>
+          ) : (
+            rows.map((r) => {
+              const pos = (r.chg ?? 0) >= 0;
+              return (
+                <div key={r.key} className="flex items-center justify-between gap-2 py-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        r.kind === 'C' ? 'bg-[#F59E0B]' : 'bg-[#38BDF8]'
+                      }`}
+                    />
+                    <span className="font-mono text-[10.5px] font-bold text-[#F4F1EA]">
+                      {r.sym}
+                    </span>
+                    <span className="truncate font-mono text-[8.5px] text-[#7D786E]">
+                      {r.name}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <MiniSpark points={r.spark} positive={pos} />
+                    <span className="w-[58px] text-right font-mono text-[10.5px] font-bold tabular-nums text-[#F4F1EA]">
+                      {formatQuote(r.price, r.currency)}
+                    </span>
+                    <span
+                      className={`w-[46px] text-right font-mono text-[9.5px] font-bold tabular-nums ${
+                        pos ? 'text-[#10B981]' : 'text-[#FF4D1C]'
+                      }`}
+                    >
+                      {formatPct(r.chg)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

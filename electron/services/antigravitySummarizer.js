@@ -337,31 +337,37 @@ async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}) 
       whyItMatters: a.whyItMatters
     }));
 
-  const topArena = (benchmarks?.lmarena?.models || []).slice(0, 5).map((m) => ({
+  const topAA = (benchmarks?.artificialAnalysis?.top10Intelligence || []).slice(0, 5).map((m) => ({
+    rank: m.rank,
+    model: m.shortName,
+    creator: m.creator,
+    intelligenceIndex: m.intelligenceIndex,
+    outputSpeedTokPerSec: m.outputSpeed,
+    blendedPricePer1M: m.blendedPrice,
+    ttftSeconds: m.ttft
+  }));
+
+  const topArena = (benchmarks?.lmarena?.models || []).slice(0, 3).map((m) => ({
     rank: m.rank,
     model: m.model,
     org: m.orgLabel,
-    elo: m.rating,
-    delta: m.deltaRating
+    elo: m.rating
   }));
 
-  const topSwe = (benchmarks?.swebench?.leaderboards?.Verified || []).slice(0, 5).map((m) => ({
-    rank: m.rank,
-    name: m.name,
-    resolved: m.resolved
-  }));
+  const speedKing = benchmarks?.artificialAnalysis?.top10Speed?.[0];
 
   const prompt = [
     'You are SignalDeck Mission Control. Write a razor-sharp hourly executive intelligence briefing.',
     'Return STRICT JSON ONLY (no markdown fences, no commentary):',
-    '{"headline":"6-10 word editorial headline summarizing this hour","bullets":["Bullet 1: single sharpest takeaway (max 28 words)","Bullet 2: second key development (max 28 words)","Bullet 3: third key development (max 28 words)"],"benchmarkTakeaway":"1 concise sentence on who leads LMArena & SWE-bench Verified right now."}',
+    '{"headline":"6-10 word editorial headline summarizing this hour","bullets":["Bullet 1: single sharpest takeaway (max 28 words)","Bullet 2: second key development (max 28 words)","Bullet 3: third key development (max 28 words)"],"benchmarkTakeaway":"1 concise sentence citing the Artificial Analysis intelligence, speed, and cost leaders right now."}',
     'Top News:',
     JSON.stringify(topNews),
-    'LMArena Top 5:',
-    JSON.stringify(topArena),
-    'SWE-bench Verified Top 5:',
-    JSON.stringify(topSwe)
-  ].join('\n');
+    'Artificial Analysis Top 5 (Intelligence Index v5.1):',
+    JSON.stringify(topAA),
+    speedKing ? `Artificial Analysis Speed Leader: ${speedKing.shortName} at ${speedKing.outputSpeed} tok/s (IQ ${speedKing.intelligenceIndex})` : '',
+    'LMArena Top 3 (Human Elo):',
+    JSON.stringify(topArena)
+  ].filter(Boolean).join('\n');
 
   try {
     const raw = await runAgyPrompt(prompt.slice(0, 9000), 90);
@@ -377,14 +383,14 @@ async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}) 
     }
     throw new Error('Incomplete brief JSON from agy');
   } catch (err) {
+    const leaderAA = topAA[0];
     const leaderArena = topArena[0];
-    const leaderSwe = topSwe[0];
     return {
       headline: topNews[0]?.title?.slice(0, 72) || 'AI & Systems Intelligence Update',
       bullets: topNews.slice(0, 3).map((n) => `${n.title} — ${n.whyItMatters}`),
       benchmarkTakeaway:
-        leaderArena && leaderSwe
-          ? `${leaderArena.model} leads LMArena at ${leaderArena.elo} Elo while ${leaderSwe.name} leads SWE-bench Verified at ${leaderSwe.resolved}%.`
+        leaderAA
+          ? `${leaderAA.model} (${leaderAA.creator}) leads Artificial Analysis at ${leaderAA.intelligenceIndex} IQ (${leaderAA.blendedPrice !== null ? `$${leaderAA.blendedPrice}/1M` : 'n/a'})${speedKing ? `, while ${speedKing.shortName} hits ${speedKing.outputSpeed} tok/s` : ''}${leaderArena ? ` and ${leaderArena.model} tops LMArena at ${leaderArena.elo} Elo.` : '.'}`
           : 'Live benchmarks refreshed.',
       generatedBy: 'fallback',
       generatedAt: new Date().toISOString(),

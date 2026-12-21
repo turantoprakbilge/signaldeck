@@ -4,30 +4,42 @@ export default {
   theme: {
     extend: {
       colors: {
-        obsidian: {
-          950: '#07090D',
-          900: '#090B10',
-          850: '#0D1018',
-          800: '#111520',
-          750: '#161B28',
-          700: '#1C2334'
+        paper: {
+          50: '#FAF7F0',
+          100: '#F2EEE4',
+          200: '#E8E2D4',
+          300: '#D8D0BE',
+          ink: '#151412',
+          muted: '#5C584F'
         },
-        signal: {
-          amber: '#F59E0B',
-          cyan: '#22D3EE',
+        carbon: {
+          950: '#0C0C0B',
+          900: '#0F0F0E',
+          850: '#141413',
+          800: '#1A1917',
+          750: '#21201D',
+          700: '#2E2C28',
+          600: '#423F39',
+          bone: '#F4F1EA',
+          dim: '#A39E93'
+        },
+        intl: {
+          orange: '#FF4D1C',
+          orangeDark: '#D93A0E',
+          cobalt: '#2563EB',
           emerald: '#10B981',
-          coral: '#FB7185',
-          violet: '#A78BFA'
+          amber: '#F59E0B'
         }
       },
       fontFamily: {
-        sans: ['"Space Grotesk"', '"Plus Jakarta Sans"', '"Segoe UI Variable"', '"Segoe UI"', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', '"Cascadia Code"', '"Cascadia Mono"', 'Consolas', 'monospace']
+        serif: ['"Fraunces"', 'Georgia', '"Times New Roman"', 'serif'],
+        sans: ['"Space Grotesk"', '"Segoe UI Variable"', '"Segoe UI"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', '"Cascadia Code"', 'Consolas', 'monospace']
       },
       animation: {
-        ticker: 'ticker 55s linear infinite',
-        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'fade-in': 'fadeIn 0.35s ease-out'
+        ticker: 'ticker 60s linear infinite',
+        'fade-in': 'fadeIn 0.28s ease-out',
+        'led-blink': 'ledBlink 1.8s ease-in-out infinite'
       },
       keyframes: {
         ticker: {
@@ -35,8 +47,12 @@ export default {
           '100%': { transform: 'translateX(-50%)' }
         },
         fadeIn: {
-          '0%': { opacity: '0', transform: 'translateY(4px)' },
+          '0%': { opacity: '0', transform: 'translateY(3px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' }
+        },
+        ledBlink: {
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '0.35' }
         }
       }
     }

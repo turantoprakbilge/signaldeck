@@ -1,104 +1,125 @@
-import React from 'react';
-import { Flame, Trophy, Code2, Zap } from 'lucide-react';
-import { openExternal } from '../lib/format';
+import React, { useMemo } from 'react';
+import { formatPct, formatPrice, formatQuote, formatSpeed } from '../lib/format';
 
-export default function SignalTicker({ lmarena, swebench, news }) {
-  const items = [];
+export default function SignalTicker({ aa, lmarena, markets, news }) {
+  const items = useMemo(() => {
+    const out = [];
 
-  const topArena = (lmarena?.models || []).slice(0, 4);
-  topArena.forEach((m) => {
-    items.push({
-      id: `lm-${m.model}`,
-      type: 'arena',
-      label: `ARENA #${m.rank}`,
-      text: `${m.model}`,
-      metric: `${m.rating} Elo`,
-      delta: m.deltaRating
+    // Crypto wire: BTC, ETH, SOL, XRP
+    (markets?.crypto || []).forEach((c) => {
+      const pos = (c.change24h ?? 0) >= 0;
+      out.push({
+        key: `crypto-${c.symbol}`,
+        tag: c.symbol,
+        text: formatQuote(c.price),
+        metric: formatPct(c.change24h),
+        accent: pos ? '#10B981' : '#FF4D1C'
+      });
     });
-  });
 
-  const topSwe = (swebench?.leaderboards?.Verified || []).slice(0, 3);
-  topSwe.forEach((m) => {
-    items.push({
-      id: `swe-${m.name}`,
-      type: 'swe',
-      label: `SWE #${m.rank}`,
-      text: `${m.name}`,
-      metric: `${m.resolved}%`
-    });
-  });
+    // Top Tech Movers + Allianz SE
+    (markets?.stocks || [])
+      .filter((s, idx) => idx < 4 || s.symbol === 'ALV.DE')
+      .forEach((s) => {
+        const pos = (s.change1d ?? 0) >= 0;
+        out.push({
+          key: `stock-${s.symbol}`,
+          tag: s.symbol,
+          text: formatQuote(s.price, s.currency),
+          metric: formatPct(s.change1d),
+          accent: pos ? '#10B981' : '#FF4D1C'
+        });
+      });
 
-  const hotNews = [...(news || [])]
-    .sort((a, b) => (b.signalScore || 0) - (a.signalScore || 0))
-    .slice(0, 5);
-  hotNews.forEach((n) => {
-    items.push({
-      id: `news-${n.id}`,
-      type: 'news',
-      label: `SIG ${n.signalScore}/10`,
-      signalScore: n.signalScore,
-      text: n.title,
-      url: n.url
+    const topAA = aa?.top10Intelligence || [];
+    topAA.slice(0, 4).forEach((m) => {
+      out.push({
+        key: `aa-${m.id}`,
+        tag: `AA #${String(m.rank).padStart(2, '0')}`,
+        text: m.shortName,
+        metric: `${m.intelligenceIndex.toFixed(1)} IQ${m.blendedPrice !== null ? ` · ${formatPrice(m.blendedPrice)}` : ''}`,
+        hot: m.rank === 1
+      });
     });
-  });
+
+    const speedKing = aa?.top10Speed?.[0];
+    if (speedKing) {
+      out.push({
+        key: 'aa-speed',
+        tag: 'SPEED KING',
+        text: speedKing.shortName,
+        metric: `${formatSpeed(speedKing.outputSpeed)} TOK/S`,
+        accent: '#10B981'
+      });
+    }
+
+    const lm1 = lmarena?.models?.[0];
+    if (lm1) {
+      out.push({
+        key: 'lm-1',
+        tag: 'ARENA #01',
+        text: lm1.model,
+        metric: `${lm1.rating} ELO`
+      });
+    }
+
+    (news || []).slice(0, 5).forEach((n) => {
+      out.push({
+        key: `news-${n.id}`,
+        tag: `SIG ${n.signalScore}/10`,
+        text: n.title.length > 68 ? `${n.title.slice(0, 65)}…` : n.title,
+        metric: n.source.toUpperCase(),
+        hot: n.signalScore >= 8
+      });
+    });
+
+    return out;
+  }, [aa, lmarena, markets, news]);
 
   if (items.length === 0) return null;
 
-  const renderChip = (item, key) => {
-    if (item.type === 'arena') {
-      return (
-        <div key={key} className="flex shrink-0 items-center gap-2 border-r border-white/[0.06] pr-5">
-          <Trophy className="h-3 w-3 text-signal-amber" />
-          <span className="font-mono text-[10px] font-semibold text-amber-300">{item.label}</span>
-          <span className="text-[11px] font-medium text-slate-200">{item.text}</span>
-          <span className="font-mono text-[11px] font-semibold tabular-nums text-cyan-300">{item.metric}</span>
-          {item.delta !== null && item.delta !== 0 && (
-            <span className={`font-mono text-[10px] ${item.delta > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              {item.delta > 0 ? `+${item.delta}` : item.delta}
-            </span>
-          )}
-        </div>
-      );
-    }
-    if (item.type === 'swe') {
-      return (
-        <div key={key} className="flex shrink-0 items-center gap-2 border-r border-white/[0.06] pr-5">
-          <Code2 className="h-3 w-3 text-signal-cyan" />
-          <span className="font-mono text-[10px] font-semibold text-cyan-300">{item.label}</span>
-          <span className="text-[11px] font-medium text-slate-200">{item.text}</span>
-          <span className="font-mono text-[11px] font-semibold tabular-nums text-emerald-300">{item.metric}</span>
-        </div>
-      );
-    }
-    return (
-      <button
-        key={key}
-        onClick={() => openExternal(item.url)}
-        className="flex shrink-0 items-center gap-2 border-r border-white/[0.06] pr-5 transition hover:text-white"
+  const renderStrip = (prefix) =>
+    items.map((it) => (
+      <span
+        key={`${prefix}-${it.key}`}
+        className="mx-5 inline-flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[10px] tracking-[0.06em]"
       >
-        {item.signalScore >= 8 ? <Flame className="h-3 w-3 text-signal-coral" /> : <Zap className="h-3 w-3 text-signal-amber" />}
-        <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-300">
-          {item.label}
+        <span
+          className="h-1.5 w-1.5 rounded-full"
+          style={{
+            backgroundColor: it.hot ? '#FF4D1C' : it.accent || '#7A756B'
+          }}
+        />
+        <span
+          className="font-bold uppercase tracking-[0.1em]"
+          style={{ color: it.hot ? '#FF4D1C' : it.accent || '#B8B2A6' }}
+        >
+          {it.tag}
         </span>
-        <span className="max-w-[320px] truncate text-[11px] text-slate-300 hover:text-white">
-          {item.text}
+        <span className="font-sans text-[11px] font-medium text-[#F4F1EA]">
+          {it.text}
         </span>
-      </button>
-    );
-  };
+        <span className="text-[#9E988C] tabular-nums">{it.metric}</span>
+      </span>
+    ));
 
   return (
-    <div className="flex h-8 shrink-0 items-center overflow-hidden border-b border-white/[0.06] bg-obsidian-900/95">
-      <div className="flex h-full shrink-0 items-center gap-1.5 border-r border-white/[0.08] bg-gradient-to-r from-amber-500/20 to-amber-500/5 px-3">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-signal-amber" />
-        <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
-          Wire
-        </span>
+    <div
+      className="flex h-[28px] shrink-0 items-center overflow-hidden border-b select-none"
+      style={{
+        backgroundColor: 'var(--sd-ticker-bg)',
+        color: 'var(--sd-ticker-ink)',
+        borderColor: 'var(--sd-rule)'
+      }}
+    >
+      <div className="z-10 flex h-full shrink-0 items-center gap-1.5 bg-[#FF4D1C] px-3 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[#FAF7F0]">
+        <span className="h-1.5 w-1.5 animate-led-blink rounded-full bg-[#FAF7F0]" />
+        WIRE
       </div>
       <div className="relative flex-1 overflow-hidden">
-        <div className="ticker-track flex w-max animate-ticker items-center gap-5 pl-5">
-          {items.map((it) => renderChip(it, `a-${it.id}`))}
-          {items.map((it) => renderChip(it, `b-${it.id}`))}
+        <div className="ticker-track flex w-max animate-ticker items-center">
+          {renderStrip('a')}
+          {renderStrip('b')}
         </div>
       </div>
     </div>

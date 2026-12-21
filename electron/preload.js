@@ -10,6 +10,7 @@ function subscribe(channel, callback) {
 contextBridge.exposeInMainWorld('signalDeck', {
   getData: () => ipcRenderer.invoke('data:get'),
   refreshData: (opts) => ipcRenderer.invoke('data:refresh', opts),
+  refreshMarkets: () => ipcRenderer.invoke('markets:refresh'),
   getSchedulerStatus: () => ipcRenderer.invoke('scheduler:status'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   updateConfig: (patch) => ipcRenderer.invoke('config:update', patch),

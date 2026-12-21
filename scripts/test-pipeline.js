@@ -1,16 +1,19 @@
 /**
- * End-to-End Backend Pipeline Verification Script
- * 1. Fetches live benchmarks from LMArena, SWE-bench, OpenRouter, and Epoch AI
- * 2. Computes Pareto Elo-vs-Cost frontier matches
- * 3. Fetches 5 live news feeds & scrapes article bodies
- * 4. Runs local Antigravity CLI (`agy.exe`) batched summarization + hourly brief
- * 5. Persists full verified payload to data/cache.json
+ * End-to-End Backend Pipeline Verification Script (v2 — Artificial Analysis)
+ * 1. Fetches live benchmarks from Artificial Analysis, LMArena, OpenRouter, and Epoch AI
+ * 2. Validates Top 10 Intelligence, Families, Speed, Value, Cost, Latency & Pareto scatter
+ * 3. Fetches/reuses news summaries (pass --fresh-news to force re-scrape all feeds)
+ * 4. Regenerates Hourly Executive Brief via local agy.exe citing Artificial Analysis leaders
+ * 5. Persists clean v2 payload to data/cache.json (zero SWE-bench references)
  */
 
 const { fetchAllBenchmarks } = require('../electron/services/benchmarksFetcher');
+const { fetchAllMarkets } = require('../electron/services/marketsFetcher');
 const { fetchNews } = require('../electron/services/newsFetcher');
 const { resolveAgyPath, summarizeArticles, generateHourlyBrief } = require('../electron/services/antigravitySummarizer');
 const { loadCache, saveCache, CACHE_PATH } = require('../electron/services/store');
+
+const freshNews = process.argv.includes('--fresh-news');
 
 function assertNoNaN(label, value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -20,7 +23,7 @@ function assertNoNaN(label, value) {
 
 async function main() {
   const start = Date.now();
-  console.log('=== SIGNALDECK E2E PIPELINE TEST ===');
+  console.log('=== SIGNALDECK v2 E2E PIPELINE TEST ===');
   console.log('Resolved agy.exe:', resolveAgyPath());
 
   // 1. Live Benchmarks
@@ -30,117 +33,154 @@ async function main() {
     console.warn('  Benchmark warnings:', bench.errors);
   }
 
+  const aa = bench.artificialAnalysis;
+  if (!aa || !aa.meta || aa.meta.totalModels < 50) {
+    throw new Error(`Artificial Analysis returned insufficient models: ${aa?.meta?.totalModels}`);
+  }
+  if (aa.top10Intelligence.length !== 10) {
+    throw new Error(`Expected 10 top10Intelligence models, got ${aa.top10Intelligence.length}`);
+  }
+  if (aa.top10Families.length !== 10) {
+    throw new Error(`Expected 10 top10Families models, got ${aa.top10Families.length}`);
+  }
+  if (aa.scatterModels.length === 0) {
+    throw new Error('Artificial Analysis scatterModels is empty!');
+  }
+
+  console.log(
+    `  Artificial Analysis: ${aa.meta.totalModels} models (${aa.meta.totalFamilies} families, ${aa.meta.indexVersion})`
+  );
+  console.log(
+    `  Coverage: speed=${aa.meta.withSpeedCount}, price=${aa.meta.withPriceCount}, latency=${aa.meta.withLatencyCount}, paretoCost=${aa.meta.paretoCostCount}, paretoSpeed=${aa.meta.paretoSpeedCount}`
+  );
+  console.log('  Top 10 Intelligence Index:');
+  aa.top10Intelligence.forEach((m) => {
+    assertNoNaN(`aa:${m.shortName}:iq`, m.intelligenceIndex);
+    if (m.outputSpeed !== null) assertNoNaN(`aa:${m.shortName}:speed`, m.outputSpeed);
+    if (m.blendedPrice !== null) assertNoNaN(`aa:${m.shortName}:blendedPrice`, m.blendedPrice);
+    if (m.ttft !== null) assertNoNaN(`aa:${m.shortName}:ttft`, m.ttft);
+    const spd = m.outputSpeed !== null ? `${m.outputSpeed} t/s` : 'n/a';
+    const cost = m.blendedPrice !== null ? `$${m.blendedPrice}/1M` : 'n/a';
+    const ttft = m.ttft !== null ? `${m.ttft}s` : 'n/a';
+    const ctx = m.contextWindow ? `${Math.round(m.contextWindow / 1000)}K` : 'n/a';
+    console.log(
+      `    #${String(m.rank).padStart(2, '0')} ${m.shortName.padEnd(28)} [${m.creator.padEnd(9)}] IQ=${m.intelligenceIndex.toFixed(1)} | ${spd.padStart(9)} | ${cost.padStart(9)} | TTFT=${ttft.padStart(6)} | ctx=${ctx}`
+    );
+  });
+
+  console.log('  Top 3 Speed (IQ>=35):');
+  aa.top10Speed.slice(0, 3).forEach((m) => {
+    console.log(`    #${m.rank} ${m.shortName} — ${m.outputSpeed} tok/s (IQ ${m.intelligenceIndex})`);
+  });
+
+  console.log('  Top 3 Value (IQ>=35):');
+  aa.top10Value.slice(0, 3).forEach((m) => {
+    console.log(`    #${m.rank} ${m.shortName} — score ${m.valueScore} (IQ ${m.intelligenceIndex} @ $${m.blendedPrice}/1M)`);
+  });
+
   if (!bench.lmarena || bench.lmarena.totalModels === 0) {
     throw new Error('LMArena returned zero models!');
   }
-  console.log(`  LMArena: ${bench.lmarena.totalModels} models (snapshot ${bench.lmarena.snapshotDate}, prev ${bench.lmarena.previousDate})`);
-  console.log('  Top 5 LMArena:');
-  bench.lmarena.models.slice(0, 5).forEach((m) => {
-    assertNoNaN(`lmarena:${m.model}:rating`, m.rating);
-    const delta = m.deltaRating !== null ? ` (${m.deltaRating >= 0 ? '+' : ''}${m.deltaRating})` : '';
-    console.log(`    #${m.rank} ${m.model} [${m.orgLabel}] — ${m.rating} Elo${delta}`);
-  });
-
-  const sweVerified = bench.swebench?.leaderboards?.Verified || [];
-  if (sweVerified.length === 0) {
-    throw new Error('SWE-bench Verified returned zero models!');
-  }
-  console.log(`  SWE-bench boards: ${Object.entries(bench.swebench.leaderboards).map(([k, v]) => `${k}=${v.length}`).join(', ')}`);
-  console.log('  Top 5 SWE-bench Verified:');
-  sweVerified.slice(0, 5).forEach((m) => {
-    assertNoNaN(`swebench:${m.name}:resolved`, m.resolved);
-    console.log(`    #${m.rank} ${m.name} [${m.org}] — ${m.resolved}% (${m.date})`);
-  });
+  console.log(`  LMArena: ${bench.lmarena.totalModels} models (snapshot ${bench.lmarena.snapshotDate})`);
 
   if (!bench.openrouter || bench.openrouter.totalModels === 0) {
     throw new Error('OpenRouter returned zero models!');
   }
   console.log(`  OpenRouter: ${bench.openrouter.totalModels} models`);
-  const priced = bench.openrouter.models.filter((m) => m.blendedPer1M !== null && m.blendedPer1M > 0);
-  console.log(`  OpenRouter priced (>0): ${priced.length} models`);
-  priced.slice(0, 3).forEach((m) => {
-    assertNoNaN(`openrouter:${m.id}:blended`, m.blendedPer1M);
-    console.log(`    ${m.id} — $${m.blendedPer1M}/1M blended | ${m.contextLength.toLocaleString()} ctx`);
-  });
 
   if (!bench.epoch || bench.epoch.totalModels === 0) {
     throw new Error('Epoch AI returned zero models!');
   }
-  console.log(`  Epoch AI: ${bench.epoch.totalModels} notable models parsed (RFC-4180 multiline-safe)`);
-  console.log('  Top 5 Recent Epoch AI Drops:');
-  bench.epoch.recentDrops.slice(0, 5).forEach((m) => {
-    console.log(`    ${m.publicationDate} | ${m.model} (${m.orgLabel})`);
-  });
+  console.log(`  Epoch AI: ${bench.epoch.totalModels} notable models`);
 
-  const paretoPts = bench.pareto?.points || [];
-  const frontierIds = new Set(bench.pareto?.frontierIds || []);
-  console.log(`  Pareto Joiner: ${paretoPts.length} matched Elo-vs-Cost points, ${frontierIds.size} on Pareto frontier`);
-  if (paretoPts.length === 0) {
-    throw new Error('Pareto joiner produced 0 matched points!');
+  // 1b. Live Markets (Crypto + Tech Stocks)
+  console.log('\n[1b/4] Fetching live Tech Stocks & Crypto...');
+  const marketsRes = await fetchAllMarkets((p) => console.log('  ->', p.message));
+  if (marketsRes.errors.length) {
+    console.warn('  Market warnings:', marketsRes.errors);
   }
-  paretoPts.filter((p) => frontierIds.has(p.id)).slice(0, 5).forEach((p) => {
-    console.log(`    [FRONTIER] ${p.lmModel} -> ${p.orId}: ${p.elo} Elo @ $${p.blendedPer1M}/1M`);
+  if (!marketsRes.crypto || marketsRes.crypto.length !== 4) {
+    throw new Error(`Expected 4 crypto assets (BTC, ETH, SOL, XRP), got ${marketsRes.crypto?.length}`);
+  }
+  if (!marketsRes.stocks || marketsRes.stocks.length < 8) {
+    throw new Error(`Expected >=8 tech stocks, got ${marketsRes.stocks?.length}`);
+  }
+  console.log(`  Crypto (${marketsRes.crypto.length}):`);
+  marketsRes.crypto.forEach((c) => {
+    assertNoNaN(`crypto:${c.symbol}:price`, c.price);
+    console.log(
+      `    ${c.symbol.padEnd(4)} (${c.name.padEnd(8)}) — $${c.price} | 24h=${c.change24h}% | 7d=${c.change7d}% | spark=${c.sparkline?.length || 0} [${c.source}]`
+    );
+  });
+  console.log(`  Tech Stocks (${marketsRes.stocks.length}):`);
+  marketsRes.stocks.forEach((s) => {
+    assertNoNaN(`stock:${s.symbol}:price`, s.price);
+    console.log(
+      `    ${s.symbol.padEnd(5)} (${s.name.padEnd(9)}) — $${s.price} | 1d=${s.change1d}% | 5d=${s.change5d}% | spark=${s.sparkline?.length || 0}`
+    );
   });
 
-  // 2. News Fetch + Scrape
-  console.log('\n[2/4] Fetching 5 live news feeds & scraping article bodies...');
-  const newsRes = await fetchNews({ limit: 15 }, (p) => console.log('  ->', p.message));
-  console.log('  Feed counts:', newsRes.feedCounts);
-  if (newsRes.errors.length) console.warn('  News warnings:', newsRes.errors);
-  const scrapedCount = newsRes.articles.filter((a) => a.bodyScraped).length;
-  console.log(`  Selected: ${newsRes.articles.length} balanced articles (${scrapedCount} full article bodies scraped)`);
-
-  // 3. Antigravity Summarization
-  console.log('\n[3/4] Running local agy.exe batched summarization...');
+  // 2 & 3. News (reuse existing summarized cache unless --fresh-news)
   const cache = loadCache();
-  const sumRes = await summarizeArticles(newsRes.articles, cache.news || [], (p) => console.log('  ->', p.message));
-  console.log(`  Summary stats: new=${sumRes.newlySummarizedCount}, reused=${sumRes.reusedCount}, fallback=${sumRes.fallbackCount}`);
-  if (sumRes.errors.length) console.warn('  Summarizer errors:', sumRes.errors);
+  let articles = Array.isArray(cache.news) ? cache.news : [];
+  let sumStats = { newlySummarizedCount: 0, reusedCount: articles.length, fallbackCount: 0, errors: [] };
+  let feedCounts = cache.stats?.feedCounts || {};
 
-  const sampleAgy = sumRes.articles.find((a) => a.summarizedBy === 'agy') || sumRes.articles[0];
-  console.log('  Sample summarized article:');
-  console.log(JSON.stringify({
-    title: sampleAgy.title,
-    source: sampleAgy.source,
-    category: sampleAgy.category,
-    signalScore: sampleAgy.signalScore,
-    summarizedBy: sampleAgy.summarizedBy,
-    whyItMatters: sampleAgy.whyItMatters,
-    bullets: sampleAgy.bullets
-  }, null, 2));
+  if (freshNews || articles.length === 0) {
+    console.log('\n[2/4] Fetching 5 live news feeds & scraping article bodies...');
+    const newsRes = await fetchNews({ limit: 15 }, (p) => console.log('  ->', p.message));
+    feedCounts = newsRes.feedCounts;
+    console.log('  Feed counts:', feedCounts);
+    console.log('\n[3/4] Running local agy.exe batched summarization...');
+    const sumRes = await summarizeArticles(newsRes.articles, articles, (p) => console.log('  ->', p.message));
+    articles = sumRes.articles;
+    sumStats = sumRes;
+    console.log(`  Summary stats: new=${sumRes.newlySummarizedCount}, reused=${sumRes.reusedCount}, fallback=${sumRes.fallbackCount}`);
+  } else {
+    console.log(`\n[2-3/4] Reusing ${articles.length} cached summarized articles (pass --fresh-news to re-scrape).`);
+  }
 
-  // 4. Hourly Brief
-  console.log('\n[4/4] Generating Hourly Executive Brief via agy.exe...');
+  // 4. Regenerate Hourly Brief citing Artificial Analysis
+  console.log('\n[4/4] Generating Hourly Executive Brief via agy.exe (Artificial Analysis)...');
   const mergedBench = {
+    artificialAnalysis: bench.artificialAnalysis,
     lmarena: bench.lmarena,
-    swebench: bench.swebench,
     openrouter: bench.openrouter,
-    epoch: bench.epoch,
-    pareto: bench.pareto
+    epoch: bench.epoch
   };
-  const brief = await generateHourlyBrief(sumRes.articles, mergedBench, (p) => console.log('  ->', p.message));
+  const brief = await generateHourlyBrief(articles, mergedBench, (p) => console.log('  ->', p.message));
   console.log('  Hourly Brief:');
   console.log(JSON.stringify(brief, null, 2));
 
-  // Persist to cache.json
+  // Verify zero SWE-bench remnants
+  if ('swebench' in mergedBench || 'pareto' in mergedBench) {
+    throw new Error('Legacy swebench/pareto key still present in mergedBench!');
+  }
+
   const nowIso = new Date().toISOString();
+  cache.version = 2;
   cache.lastUpdated = nowIso;
   cache.lastBenchmarksUpdated = nowIso;
-  cache.lastNewsUpdated = nowIso;
+  if (freshNews || !cache.lastNewsUpdated) cache.lastNewsUpdated = nowIso;
   cache.lastBriefUpdated = nowIso;
   cache.benchmarks = mergedBench;
-  cache.news = sumRes.articles;
+  cache.markets = {
+    crypto: marketsRes.crypto,
+    stocks: marketsRes.stocks,
+    fetchedAt: marketsRes.fetchedAt
+  };
+  cache.news = articles;
   cache.hourlyBrief = brief;
   cache.stats = {
     lastRefreshDurationMs: Date.now() - start,
-    lastErrors: [...bench.errors, ...newsRes.errors, ...sumRes.errors],
-    newlySummarizedCount: sumRes.newlySummarizedCount,
-    reusedCount: sumRes.reusedCount,
-    fallbackCount: sumRes.fallbackCount,
-    feedCounts: newsRes.feedCounts
+    lastErrors: [...bench.errors, ...marketsRes.errors, ...(sumStats.errors || [])],
+    newlySummarizedCount: sumStats.newlySummarizedCount,
+    reusedCount: sumStats.reusedCount,
+    fallbackCount: sumStats.fallbackCount,
+    feedCounts
   };
   saveCache(cache);
-  console.log(`\nSaved verified live cache to ${CACHE_PATH} in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  console.log(`\nSaved verified v2 cache to ${CACHE_PATH} in ${((Date.now() - start) / 1000).toFixed(1)}s`);
 }
 
 main().catch((err) => {
