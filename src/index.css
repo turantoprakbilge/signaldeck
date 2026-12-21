@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'Space Grotesk', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  }
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.34);
+}
+
+/* Electron frameless drag regions */
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Obsidian Mission Control glass card */
+.mc-card {
+  background: linear-gradient(180deg, rgba(22, 27, 40, 0.88) 0%, rgba(15, 19, 29, 0.92) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.mc-card-hover:hover {
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+/* Ambient grid backdrop */
+.mc-backdrop {
+  background-color: #090b10;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -5%, rgba(245, 158, 11, 0.075), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 88% 4%, rgba(34, 211, 238, 0.075), transparent 55%),
+    linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+
+/* Ticker marquee pause on hover */
+.ticker-track:hover {
+  animation-play-state: paused;
+}
+
+/* Tabular mono alignment */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Floating widget glass */
+.floating-glass {
+  background: linear-gradient(155deg, rgba(16, 21, 33, 0.94) 0%, rgba(9, 12, 19, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(20px);
+}
