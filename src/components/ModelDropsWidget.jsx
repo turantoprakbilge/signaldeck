@@ -1,17 +1,23 @@
-import React, { useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowUpRight, MessageSquare } from 'lucide-react';
+import BrandLogo from './BrandLogo';
+import { getOrgLogos } from '../lib/logos';
 import { formatContext, formatPrice, formatParams, getOrgColor, openExternal } from '../lib/format';
 
-export default function ModelDropsWidget({ epoch, openrouter }) {
+const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openrouter, onAskAboutDrop }) {
   const [tab, setTab] = useState('epoch');
-  const epochDrops = (epoch?.recentDrops || []).slice(0, 8);
-  const orDrops = [...(openrouter?.models || [])]
-    .sort((a, b) => (b.createdTs || 0) - (a.createdTs || 0))
-    .slice(0, 8);
+  const epochDrops = useMemo(() => (epoch?.recentDrops || []).slice(0, 8), [epoch?.recentDrops]);
+  const orDrops = useMemo(
+    () =>
+      [...(openrouter?.models || [])]
+        .sort((a, b) => (b.createdTs || 0) - (a.createdTs || 0))
+        .slice(0, 8),
+    [openrouter?.models]
+  );
 
   return (
     <section
-      className="flex h-full flex-col border"
+      className="sd-contain-widget flex h-full flex-col border"
       style={{
         borderColor: 'var(--sd-rule)',
         backgroundColor: 'var(--sd-surface)'
@@ -69,6 +75,13 @@ export default function ModelDropsWidget({ epoch, openrouter }) {
                     {d.publicationDate.slice(5)}
                   </span>
                   <span className="h-2.5 w-0.5 shrink-0" style={{ backgroundColor: color }} />
+                  <BrandLogo
+                    src={getOrgLogos(d.orgLabel).primary}
+                    fallbackSrc={getOrgLogos(d.orgLabel).fallback}
+                    label={d.orgLabel}
+                    color={color}
+                    size={16}
+                  />
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-semibold">{d.model}</div>
                     <div
@@ -81,15 +94,26 @@ export default function ModelDropsWidget({ epoch, openrouter }) {
                     </div>
                   </div>
                 </div>
-                {d.link && (
-                  <button
-                    onClick={() => openExternal(d.link)}
-                    className="shrink-0 p-1 opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
-                    title="Open reference"
-                  >
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <div className="flex shrink-0 items-center gap-1">
+                  {onAskAboutDrop && (
+                    <button
+                      onClick={() => onAskAboutDrop(d, 'Epoch AI')}
+                      className="p-1 opacity-50 transition hover:opacity-100"
+                      title={`Ask Antigravity about ${d.model}`}
+                    >
+                      <MessageSquare className="h-3 w-3 text-[#10B981]" />
+                    </button>
+                  )}
+                  {d.link && (
+                    <button
+                      onClick={() => openExternal(d.link)}
+                      className="shrink-0 p-1 opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
+                      title="Open reference"
+                    >
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })
@@ -111,6 +135,13 @@ export default function ModelDropsWidget({ epoch, openrouter }) {
                     {dateStr}
                   </span>
                   <span className="h-2.5 w-0.5 shrink-0" style={{ backgroundColor: color }} />
+                  <BrandLogo
+                    src={getOrgLogos(m.provider).primary}
+                    fallbackSrc={getOrgLogos(m.provider).fallback}
+                    label={m.provider}
+                    color={color}
+                    size={16}
+                  />
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-semibold">{m.name}</div>
                     <div
@@ -121,9 +152,20 @@ export default function ModelDropsWidget({ epoch, openrouter }) {
                     </div>
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-[9.5px] font-semibold tabular-nums text-[#FF4D1C]">
-                  {formatPrice(m.blendedPer1M)}
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {onAskAboutDrop && (
+                    <button
+                      onClick={() => onAskAboutDrop(m, 'OpenRouter')}
+                      className="p-1 opacity-50 transition hover:opacity-100"
+                      title={`Ask Antigravity about ${m.name}`}
+                    >
+                      <MessageSquare className="h-3 w-3 text-[#10B981]" />
+                    </button>
+                  )}
+                  <span className="shrink-0 font-mono text-[9.5px] font-semibold tabular-nums text-[#FF4D1C]">
+                    {formatPrice(m.blendedPer1M)}
+                  </span>
+                </div>
               </div>
             );
           })
@@ -131,4 +173,6 @@ export default function ModelDropsWidget({ epoch, openrouter }) {
       </div>
     </section>
   );
-}
+});
+
+export default ModelDropsWidget;

@@ -2,5 +2,11 @@ node_modules/
 dist/
 data/
 *.log
+*.tmp
+.env
+.env.*
+*.pem
+*.key
+client_secret*.json
 .DS_Store
 Thumbs.db

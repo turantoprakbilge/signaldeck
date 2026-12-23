@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
+import { MessageSquare } from 'lucide-react';
+import BrandLogo from './BrandLogo';
+import { getOrgLogos } from '../lib/logos';
 import { getOrgColor } from '../lib/format';
 
-export default function LMArenaWidget({ data }) {
+const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaModel }) {
   const [selectedOrg, setSelectedOrg] = useState('ALL');
   const models = data?.models || [];
 
@@ -24,7 +27,7 @@ export default function LMArenaWidget({ data }) {
 
   return (
     <section
-      className="flex h-full flex-col border"
+      className="sd-contain-widget flex h-full flex-col border"
       style={{
         borderColor: 'var(--sd-rule)',
         backgroundColor: 'var(--sd-surface)'
@@ -78,7 +81,7 @@ export default function LMArenaWidget({ data }) {
             return (
               <div
                 key={m.model}
-                className="flex items-center gap-2.5 py-2"
+                className="group flex items-center gap-2.5 py-2"
                 style={{ borderColor: 'var(--sd-rule-faint)' }}
               >
                 <span
@@ -88,10 +91,26 @@ export default function LMArenaWidget({ data }) {
                   {String(m.rank).padStart(2, '0')}
                 </span>
                 <span className="h-3.5 w-1 shrink-0" style={{ backgroundColor: color }} />
+                <BrandLogo
+                  src={getOrgLogos(m.orgLabel).primary}
+                  fallbackSrc={getOrgLogos(m.orgLabel).fallback}
+                  label={m.orgLabel}
+                  color={color}
+                  size={17}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-[12px] font-semibold">{m.model}</span>
                     <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
+                      {onAskAboutArenaModel && (
+                        <button
+                          onClick={() => onAskAboutArenaModel(m)}
+                          className="p-0.5 opacity-0 transition hover:text-[#10B981] group-hover:opacity-80"
+                          title={`Ask Antigravity about ${m.model}`}
+                        >
+                          <MessageSquare className="h-3 w-3 text-[#10B981]" />
+                        </button>
+                      )}
                       {d !== null && d !== 0 && (
                         <span
                           className={`text-[9px] font-semibold ${
@@ -109,8 +128,8 @@ export default function LMArenaWidget({ data }) {
                     style={{ backgroundColor: 'var(--sd-rule-faint)' }}
                   >
                     <div
-                      className="h-full transition-all duration-500"
-                      style={{ width: `${pct}%`, backgroundColor: color }}
+                      className="sd-bar-fill h-full w-full"
+                      style={{ transform: `scaleX(${Math.max(0.02, pct / 100)})`, backgroundColor: color }}
                     />
                   </div>
                 </div>
@@ -121,4 +140,6 @@ export default function LMArenaWidget({ data }) {
       </div>
     </section>
   );
-}
+});
+
+export default LMArenaWidget;

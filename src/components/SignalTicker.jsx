@@ -1,9 +1,22 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { formatPct, formatPrice, formatQuote, formatSpeed } from '../lib/format';
 
-export default function SignalTicker({ aa, lmarena, markets, news }) {
+const SignalTicker = React.memo(function SignalTicker({ aa, lmarena, markets, news, mediaMeta }) {
+  const [paused, setPaused] = useState(false);
+
   const items = useMemo(() => {
     const out = [];
+
+    // Live Now Playing / On Air wire item
+    if (mediaMeta?.title) {
+      out.push({
+        key: `media-${mediaMeta.id}`,
+        tag: mediaMeta.isPlaying ? `♪ ${mediaMeta.platformShort}` : `❚❚ ${mediaMeta.platformShort}`,
+        text: mediaMeta.title.length > 52 ? `${mediaMeta.title.slice(0, 49)}…` : mediaMeta.title,
+        metric: mediaMeta.artist || mediaMeta.platformLabel,
+        accent: mediaMeta.platformColor || '#1DB954'
+      });
+    }
 
     // Crypto wire: BTC, ETH, SOL, XRP
     (markets?.crypto || []).forEach((c) => {
@@ -17,9 +30,10 @@ export default function SignalTicker({ aa, lmarena, markets, news }) {
       });
     });
 
-    // Top Tech Movers + Allianz SE
+    // Top Tech Movers + Focus Equities (ANT, ALV.DE, SIE.DE, SAP.DE)
+    const pinnedStocks = new Set(['ANT', 'ALV.DE', 'SIE.DE', 'SAP.DE']);
     (markets?.stocks || [])
-      .filter((s, idx) => idx < 4 || s.symbol === 'ALV.DE')
+      .filter((s, idx) => idx < 4 || pinnedStocks.has(s.symbol))
       .forEach((s) => {
         const pos = (s.change1d ?? 0) >= 0;
         out.push({
@@ -74,7 +88,7 @@ export default function SignalTicker({ aa, lmarena, markets, news }) {
     });
 
     return out;
-  }, [aa, lmarena, markets, news]);
+  }, [aa, lmarena, markets, news, mediaMeta]);
 
   if (items.length === 0) return null;
 
@@ -112,16 +126,24 @@ export default function SignalTicker({ aa, lmarena, markets, news }) {
         borderColor: 'var(--sd-rule)'
       }}
     >
-      <div className="z-10 flex h-full shrink-0 items-center gap-1.5 bg-[#FF4D1C] px-3 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[#FAF7F0]">
-        <span className="h-1.5 w-1.5 animate-led-blink rounded-full bg-[#FAF7F0]" />
-        WIRE
-      </div>
-      <div className="relative flex-1 overflow-hidden">
-        <div className="ticker-track flex w-max animate-ticker items-center">
+      <button
+        type="button"
+        onClick={() => setPaused((p) => !p)}
+        className="z-10 flex h-full shrink-0 items-center gap-1.5 bg-[#FF4D1C] px-3 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[#FAF7F0] transition hover:brightness-110"
+        title={paused ? 'Resume wire ticker' : 'Pause wire ticker'}
+        aria-label={paused ? 'Resume wire ticker' : 'Pause wire ticker'}
+      >
+        <span className={`h-1.5 w-1.5 rounded-full bg-[#FAF7F0] ${paused ? 'opacity-45' : 'animate-led-blink'}`} />
+        {paused ? 'HOLD' : 'WIRE'}
+      </button>
+      <div className="ticker-viewport relative h-full flex-1 overflow-hidden">
+        <div className={`ticker-track flex h-full w-max animate-ticker items-center ${paused ? 'ticker-paused' : ''}`}>
           {renderStrip('a')}
           {renderStrip('b')}
         </div>
       </div>
     </div>
   );
-}
+});
+
+export default SignalTicker;

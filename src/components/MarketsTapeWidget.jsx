@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw, MessageSquare } from 'lucide-react';
+import BrandLogo from './BrandLogo';
+import { getCryptoLogos, getStockLogos } from '../lib/logos';
 import { formatPct, formatQuote, formatRelativeTime } from '../lib/format';
 
-function Sparkline({ points = [], positive = true, width = 88, height = 26, dark = false }) {
+const Sparkline = React.memo(function Sparkline({ points = [], positive = true, width = 88, height = 26, dark = false }) {
   if (!Array.isArray(points) || points.length < 2) {
     return (
       <div
@@ -40,7 +42,7 @@ function Sparkline({ points = [], positive = true, width = 88, height = 26, dark
       <circle cx={last[0]} cy={last[1]} r="2.2" fill={color} />
     </svg>
   );
-}
+});
 
 const CRYPTO_COLORS = {
   BTC: '#F59E0B',
@@ -49,10 +51,35 @@ const CRYPTO_COLORS = {
   XRP: '#38BDF8'
 };
 
-export default function MarketsTapeWidget({ data, onPingMarkets }) {
+const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMarkets, onAskAboutAsset }) {
   const [view, setView] = useState('all'); // 'all' | 'crypto' | 'tech'
   const [period, setPeriod] = useState('1d'); // '1d' | '5d'
   const [pinging, setPinging] = useState(false);
+
+  const pingTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
+  }, []);
+
+  const cryptoRows = useMemo(
+    () =>
+      (data?.crypto || []).map((c) => ({
+        item: c,
+        logos: getCryptoLogos(c),
+        accent: CRYPTO_COLORS[c.symbol] || '#FF4D1C'
+      })),
+    [data?.crypto]
+  );
+
+  const stockRows = useMemo(
+    () =>
+      (data?.stocks || []).map((s) => ({
+        item: s,
+        logos: getStockLogos(s)
+      })),
+    [data?.stocks]
+  );
 
   const crypto = data?.crypto || [];
   const stocks = data?.stocks || [];
@@ -63,7 +90,8 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
     try {
       await onPingMarkets();
     } finally {
-      setTimeout(() => setPinging(false), 350);
+      if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
+      pingTimerRef.current = setTimeout(() => setPinging(false), 350);
     }
   };
 
@@ -72,7 +100,7 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
 
   return (
     <section
-      className="border"
+      className="sd-contain-widget border"
       style={{
         borderColor: 'var(--sd-rule)',
         backgroundColor: 'var(--sd-surface)'
@@ -93,7 +121,7 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
               className="font-mono text-[8.5px] uppercase tracking-[0.1em]"
               style={{ color: 'var(--sd-ink-muted)' }}
             >
-              BTC · ETH · SOL · XRP + {stocks.length || 11} Equities (incl. ALV.DE)
+              BTC · ETH · SOL · XRP + {stocks.length || 14} Equities (incl. ANT, ALV.DE, SIE.DE, SAP.DE)
               {data?.fetchedAt ? ` · ${formatRelativeTime(data.fetchedAt)}` : ''}
             </div>
           </div>
@@ -105,7 +133,7 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
             {[
               { id: 'all', label: 'ALL' },
               { id: 'crypto', label: 'CRYPTO 4' },
-              { id: 'tech', label: `STOCKS ${stocks.length || 11}` }
+              { id: 'tech', label: `STOCKS ${stocks.length || 14}` }
             ].map((t) => (
               <button
                 key={t.id}
@@ -139,6 +167,16 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
           </div>
 
           {/* Fast Ping Refresh */}
+          {onAskAboutAsset && (
+            <button
+              onClick={() => onAskAboutAsset(null, 'all')}
+              className="keycap-btn px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em]"
+              title="Ask local Antigravity to analyze the full markets tape"
+            >
+              <MessageSquare className="h-2.5 w-2.5 text-[#10B981]" />
+              ASK AGY
+            </button>
+          )}
           <button
             onClick={handlePing}
             disabled={pinging}
@@ -167,21 +205,30 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
               Awaiting crypto quotes...
             </div>
           ) : (
-            crypto.map((c) => {
+            cryptoRows.map(({ item: c, logos, accent }) => {
               const chg = period === '5d' ? (c.change7d ?? c.change24h) : c.change24h;
               const pos = (chg ?? 0) >= 0;
-              const accent = CRYPTO_COLORS[c.symbol] || '#FF4D1C';
               return (
                 <div
                   key={c.id}
-                  className="hw-well relative overflow-hidden p-2.5"
+                  onClick={() => onAskAboutAsset?.(c, 'crypto')}
+                  className={`hw-well relative overflow-hidden p-2.5 ${onAskAboutAsset ? 'cursor-pointer transition hover:border-[#10B981]' : ''}`}
+                  title={onAskAboutAsset ? `Click to ask Antigravity about ${c.symbol}` : undefined}
                 >
                   <div
                     className="absolute inset-x-0 top-0 h-[2px]"
                     style={{ backgroundColor: accent }}
                   />
                   <div className="flex items-center justify-between font-mono text-[9px]">
-                    <span className="font-bold tracking-[0.12em] text-[#F4F1EA]">
+                    <span className="flex items-center gap-1.5 font-bold tracking-[0.12em] text-[#F4F1EA]">
+                      <BrandLogo
+                        src={logos.primary}
+                        fallbackSrc={logos.fallback}
+                        label={c.symbol}
+                        color={accent}
+                        size={18}
+                        darkBadge={logos.darkBadge}
+                      />
                       {c.symbol}
                     </span>
                     <span
@@ -208,7 +255,7 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
         </div>
       )}
 
-      {/* Tech 10 Broadsheet Quotation Table */}
+      {/* Tech & EU Equities Broadsheet Quotation Table */}
       {showStocks && (
         <div className="p-3">
           {stocks.length === 0 ? (
@@ -217,16 +264,25 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2">
-              {stocks.map((s) => {
+              {stockRows.map(({ item: s, logos }) => {
                 const chg = period === '5d' ? s.change5d : s.change1d;
                 const pos = (chg ?? 0) >= 0;
                 return (
                   <div
                     key={s.symbol}
-                    className="flex items-center justify-between gap-2 border-b py-1.5"
+                    onClick={() => onAskAboutAsset?.(s, 'stock')}
+                    className={`flex items-center justify-between gap-2 border-b py-1.5 ${onAskAboutAsset ? 'cursor-pointer transition hover:bg-[var(--sd-surface-hover)]' : ''}`}
                     style={{ borderColor: 'var(--sd-rule-faint)' }}
+                    title={onAskAboutAsset ? `Click to ask Antigravity about ${s.symbol}` : undefined}
                   >
                     <div className="flex min-w-0 items-center gap-2">
+                      <BrandLogo
+                        src={logos.primary}
+                        fallbackSrc={logos.fallback}
+                        label={s.symbol}
+                        color="#151412"
+                        size={20}
+                      />
                       <span
                         className="inline-flex w-[54px] shrink-0 justify-center border px-1 py-0.5 font-mono text-[9.5px] font-bold tracking-[0.04em]"
                         style={{
@@ -266,4 +322,6 @@ export default function MarketsTapeWidget({ data, onPingMarkets }) {
       )}
     </section>
   );
-}
+});
+
+export default MarketsTapeWidget;

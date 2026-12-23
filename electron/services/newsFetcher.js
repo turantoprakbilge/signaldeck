@@ -19,8 +19,44 @@ const FEEDS = [
 ];
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+const MAX_ARTICLE_HTML_BYTES = 256 * 1024;
 
-async function fetchWithTimeout(url, timeoutMs = 12000, extraHeaders = {}) {
+async function readTextCapped(res, maxBytes) {
+  if (!maxBytes || !res.body || typeof res.body.getReader !== 'function') {
+    const text = await res.text();
+    return maxBytes && text.length > maxBytes ? text.slice(0, maxBytes) : text;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - received;
+      if (value.byteLength >= remaining) {
+        chunks.push(value.subarray(0, remaining));
+        received += remaining;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      received += value.byteLength;
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const merged = new Uint8Array(received);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder('utf-8').decode(merged);
+}
+
+async function fetchWithTimeout(url, timeoutMs = 12000, extraHeaders = {}, maxBytes = 0) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -35,7 +71,7 @@ async function fetchWithTimeout(url, timeoutMs = 12000, extraHeaders = {}) {
       }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.text();
+    return await readTextCapped(res, maxBytes);
   } finally {
     clearTimeout(timer);
   }
@@ -118,6 +154,67 @@ function normalizeUrl(url) {
   }
 }
 
+function resolveSafeImageUrl(raw, baseUrl) {
+  if (!raw) return null;
+  const cleaned = decodeEntities(String(raw)).trim();
+  if (!cleaned || /^data:/i.test(cleaned)) return null;
+  if (/\.svg(\?|$)/i.test(cleaned) || /1x1|pixel|spacer|tracking/i.test(cleaned)) return null;
+  try {
+    const resolved = baseUrl ? new URL(cleaned, baseUrl).toString() : new URL(cleaned).toString();
+    return /^https?:\/\//i.test(resolved) ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractFeedImage(block, baseUrl) {
+  // 1. media:content / media:thumbnail
+  const media =
+    block.match(/<media:(?:content|thumbnail)[^>]*url=["']([^"']+)["'][^>]*\/?>/i);
+  if (media) {
+    const u = resolveSafeImageUrl(media[1], baseUrl);
+    if (u) return u;
+  }
+  // 2. enclosure with image type
+  const enc1 = block.match(/<enclosure[^>]*type=["']image\/[^"']+["'][^>]*url=["']([^"']+)["'][^>]*\/?>/i);
+  if (enc1) {
+    const u = resolveSafeImageUrl(enc1[1], baseUrl);
+    if (u) return u;
+  }
+  const enc2 = block.match(/<enclosure[^>]*url=["']([^"']+)["'][^>]*type=["']image\/[^"']+["'][^>]*\/?>/i);
+  if (enc2) {
+    const u = resolveSafeImageUrl(enc2[1], baseUrl);
+    if (u) return u;
+  }
+  // 3. First <img> tag inside decoded description/content
+  const decoded = decodeEntities(block);
+  const img = decoded.match(/<img[^>]*src=["']([^"']+)["'][^>]*>/i);
+  if (img) {
+    const u = resolveSafeImageUrl(img[1], baseUrl);
+    if (u) return u;
+  }
+  return null;
+}
+
+function extractMetaImage(html, baseUrl) {
+  if (!html) return null;
+  const patterns = [
+    /<meta[^>]*property=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)["'][^>]*>/i,
+    /<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:image(?::secure_url)?["'][^>]*>/i,
+    /<meta[^>]*name=["']twitter:image(?::src)?["'][^>]*content=["']([^"']+)["'][^>]*>/i,
+    /<meta[^>]*content=["']([^"']+)["'][^>]*name=["']twitter:image(?::src)?["'][^>]*>/i,
+    /<meta[^>]*name=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i
+  ];
+  for (const re of patterns) {
+    const m = html.match(re);
+    if (m) {
+      const u = resolveSafeImageUrl(m[1], baseUrl);
+      if (u) return u;
+    }
+  }
+  return null;
+}
+
 function parseRSS(xml, sourceName, sourceKey) {
   const items = [];
   const matches = xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi);
@@ -131,6 +228,7 @@ function parseRSS(xml, sourceName, sourceKey) {
       extractTag(block, 'description') ||
       '';
     const snippet = stripHtml(desc).slice(0, 700);
+    const imageUrl = extractFeedImage(block, url) || extractFeedImage(desc, url);
     const publishedAt = pubRaw && !Number.isNaN(Date.parse(pubRaw))
       ? new Date(pubRaw).toISOString()
       : new Date().toISOString();
@@ -143,6 +241,7 @@ function parseRSS(xml, sourceName, sourceKey) {
       sourceKey,
       publishedAt,
       snippet,
+      imageUrl,
       points: null,
       comments: null
     });
@@ -160,6 +259,7 @@ function parseAtom(xml, sourceName, sourceKey) {
     const pubRaw = extractTag(block, 'published') || extractTag(block, 'updated');
     const body = extractTag(block, 'content') || extractTag(block, 'summary') || '';
     const snippet = stripHtml(body).slice(0, 700);
+    const imageUrl = extractFeedImage(block, url) || extractFeedImage(body, url);
     const publishedAt = pubRaw && !Number.isNaN(Date.parse(pubRaw))
       ? new Date(pubRaw).toISOString()
       : new Date().toISOString();
@@ -172,6 +272,7 @@ function parseAtom(xml, sourceName, sourceKey) {
       sourceKey,
       publishedAt,
       snippet,
+      imageUrl,
       points: null,
       comments: null
     });
@@ -273,13 +374,16 @@ function selectBalancedArticles(bySource, limit = 15) {
 async function scrapeArticleBody(article) {
   // Skip binary/non-HTML URLs
   if (/\.(pdf|png|jpe?g|gif|zip|mp4|mp3)(\?|$)/i.test(article.url)) {
-    return { text: article.snippet || '', scraped: false };
+    return { text: article.snippet || '', scraped: false, imageUrl: article.imageUrl || null };
   }
   try {
-    const html = await fetchWithTimeout(article.url, 6000);
+    const html = await fetchWithTimeout(article.url, 6000, {}, MAX_ARTICLE_HTML_BYTES);
     if (!html || typeof html !== 'string') {
-      return { text: article.snippet || '', scraped: false };
+      return { text: article.snippet || '', scraped: false, imageUrl: article.imageUrl || null };
     }
+
+    const metaImg = extractMetaImage(html, article.url);
+    const imageUrl = metaImg || article.imageUrl || null;
 
     // Prefer <article> or <main> content block if present
     const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
@@ -298,16 +402,19 @@ async function scrapeArticleBody(article) {
     const text = (joined.length >= 220 ? joined : stripHtml(target)).slice(0, 1500);
 
     if (text.length >= 160) {
-      return { text, scraped: true };
+      return { text, scraped: true, imageUrl };
     }
-    return { text: article.snippet || text, scraped: false };
+    return { text: article.snippet || text, scraped: false, imageUrl };
   } catch {
-    return { text: article.snippet || '', scraped: false };
+    return { text: article.snippet || '', scraped: false, imageUrl: article.imageUrl || null };
   }
 }
 
 async function fetchNews(options = {}, onProgress = () => {}) {
   const limit = options.limit || 15;
+  const skipScrapeIds = options.skipScrapeIds instanceof Set
+    ? options.skipScrapeIds
+    : new Set(Array.isArray(options.skipScrapeIds) ? options.skipScrapeIds : []);
   onProgress({ phase: 'news', message: 'Fetching 5 live tech & AI news feeds...' });
 
   const errors = [];
@@ -328,21 +435,37 @@ async function fetchNews(options = {}, onProgress = () => {}) {
   const feedCounts = {};
   for (const [k, v] of Object.entries(bySource)) feedCounts[k] = v.length;
 
-  // Scrape bodies in parallel batches of 5 to be fast and polite
+  // Skip re-scraping articles that are already summarized by local agy.exe
   const enriched = [];
+  const needsScrape = [];
+  for (const a of selected) {
+    if (skipScrapeIds.has(a.id)) {
+      enriched.push({
+        ...a,
+        bodyText: a.snippet || '',
+        bodyScraped: false,
+        skippedScrape: true
+      });
+    } else {
+      needsScrape.push(a);
+    }
+  }
+
+  // Scrape bodies in parallel batches of 5 to be fast and polite
   const batchSize = 5;
-  for (let i = 0; i < selected.length; i += batchSize) {
-    const chunk = selected.slice(i, i + batchSize);
+  for (let i = 0; i < needsScrape.length; i += batchSize) {
+    const chunk = needsScrape.slice(i, i + batchSize);
     onProgress({
       phase: 'scraping',
-      message: `Scraping articles ${Math.min(i + chunk.length, selected.length)}/${selected.length}...`,
-      current: Math.min(i + chunk.length, selected.length),
-      total: selected.length
+      message: `Scraping articles ${Math.min(i + chunk.length, needsScrape.length)}/${needsScrape.length}...`,
+      current: Math.min(i + chunk.length, needsScrape.length),
+      total: needsScrape.length
     });
     const scraped = await Promise.all(chunk.map((a) => scrapeArticleBody(a)));
     chunk.forEach((a, idx) => {
       enriched.push({
         ...a,
+        imageUrl: scraped[idx].imageUrl || a.imageUrl || null,
         bodyText: scraped[idx].text,
         bodyScraped: scraped[idx].scraped
       });
@@ -360,5 +483,6 @@ module.exports = {
   FEEDS,
   fetchNews,
   scrapeArticleBody,
+  extractMetaImage,
   stripHtml
 };

@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, RefreshCw, X } from 'lucide-react';
+import BrandLogo from '../components/BrandLogo';
+import { getCryptoLogos, getStockLogos } from '../lib/logos';
 import { formatPct, formatQuote } from '../lib/format';
 
 function MiniSpark({ points = [], positive = true }) {
@@ -32,40 +34,59 @@ export default function FloatingMarketsWidget() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('all'); // 'all' | 'crypto' | 'tech'
   const [pinging, setPinging] = useState(false);
+  const pingTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const api = window.signalDeck;
     if (!api) return;
     api.getData().then((d) => d && setData(d));
-    const unsub = api.onDataUpdated((d) => setData(d));
-    return () => typeof unsub === 'function' && unsub();
+    const u1 = api.onDataUpdated((d) => setData(d));
+    const u2 = api.onMarketsUpdated?.((markets) =>
+      setData((prev) => (prev ? { ...prev, markets } : { markets }))
+    );
+    return () => {
+      typeof u1 === 'function' && u1();
+      typeof u2 === 'function' && u2();
+    };
   }, []);
 
-  const markets = data?.markets || { crypto: [], stocks: [] };
-  const crypto = markets.crypto || [];
-  const stocks = markets.stocks || [];
+  const crypto = data?.markets?.crypto || [];
+  const stocks = data?.markets?.stocks || [];
 
   const handlePing = async () => {
     if (pinging) return;
     setPinging(true);
     try {
-      await window.signalDeck?.refreshMarkets?.();
+      const updated = await window.signalDeck?.refreshMarkets?.();
+      if (updated) setData((prev) => (prev ? { ...prev, markets: updated } : { markets: updated }));
     } finally {
-      setTimeout(() => setPinging(false), 350);
+      if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
+      pingTimerRef.current = setTimeout(() => setPinging(false), 350);
     }
   };
 
-  const rows =
-    tab === 'crypto'
-      ? crypto.map((c) => ({ key: c.id, sym: c.symbol, name: c.name, price: c.price, currency: 'USD', chg: c.change24h, spark: c.sparkline, kind: 'C' }))
-      : tab === 'tech'
-      ? stocks.map((s) => ({ key: s.symbol, sym: s.symbol, name: s.name, price: s.price, currency: s.currency || 'USD', chg: s.change1d, spark: s.sparkline, kind: 'S' }))
-      : [
-          ...crypto.map((c) => ({ key: c.id, sym: c.symbol, name: c.name, price: c.price, currency: 'USD', chg: c.change24h, spark: c.sparkline, kind: 'C' })),
-          ...stocks
-            .filter((s, idx) => idx < 5 || s.symbol === 'ALV.DE')
-            .map((s) => ({ key: s.symbol, sym: s.symbol, name: s.name, price: s.price, currency: s.currency || 'USD', chg: s.change1d, spark: s.sparkline, kind: 'S' }))
-        ];
+  const rows = useMemo(() => {
+    const mapCrypto = (c) => {
+      const lg = getCryptoLogos(c);
+      return { key: c.id, sym: c.symbol, name: c.name, price: c.price, currency: 'USD', chg: c.change24h, spark: c.sparkline, kind: 'C', logo: lg.primary, fallback: lg.fallback, darkBadge: lg.darkBadge };
+    };
+    const mapStock = (s) => {
+      const lg = getStockLogos(s);
+      return { key: s.symbol, sym: s.symbol, name: s.name, price: s.price, currency: s.currency || 'USD', chg: s.change1d, spark: s.sparkline, kind: 'S', logo: lg.primary, fallback: lg.fallback, darkBadge: false };
+    };
+    if (tab === 'crypto') return crypto.map(mapCrypto);
+    if (tab === 'tech') return stocks.map(mapStock);
+    return [
+      ...crypto.map(mapCrypto),
+      ...stocks
+        .filter((s, idx) => idx < 5 || s.symbol === 'ANT' || s.symbol === 'ALV.DE' || s.symbol === 'SIE.DE' || s.symbol === 'SAP.DE')
+        .map(mapStock)
+    ];
+  }, [tab, crypto, stocks]);
 
   return (
     <div className="h-screen w-screen bg-transparent p-1.5">
@@ -83,7 +104,7 @@ export default function FloatingMarketsWidget() {
                 MKTS // LIVE
               </div>
               <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-[#8E897E]">
-                Crypto &amp; Tech Tape
+                Crypto &amp; Equities Tape
               </div>
             </div>
           </button>
@@ -142,10 +163,13 @@ export default function FloatingMarketsWidget() {
               return (
                 <div key={r.key} className="flex items-center justify-between gap-2 py-1.5">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        r.kind === 'C' ? 'bg-[#F59E0B]' : 'bg-[#38BDF8]'
-                      }`}
+                    <BrandLogo
+                      src={r.logo}
+                      fallbackSrc={r.fallback}
+                      label={r.sym}
+                      color={r.kind === 'C' ? '#F59E0B' : '#38BDF8'}
+                      size={16}
+                      darkBadge={r.darkBadge}
                     />
                     <span className="font-mono text-[10.5px] font-bold text-[#F4F1EA]">
                       {r.sym}

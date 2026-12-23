@@ -1,30 +1,30 @@
 import React from 'react';
-import { RefreshCw, Radio } from 'lucide-react';
+import { RefreshCw, Radio, MessageSquare } from 'lucide-react';
 import { formatRelativeTime } from '../lib/format';
 
-export default function BriefingWidget({ brief, stats, isRefreshing, onForceBrief }) {
+const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefreshing, onForceBrief, onAskAboutBrief }) {
   const headline = brief?.headline || 'Awaiting First Antigravity Dispatch';
   const bullets = brief?.bullets || [];
   const takeaway = brief?.benchmarkTakeaway || '';
 
   return (
     <section
-      className="animate-fade-in border-b-2 pb-5"
+      className="sd-contain-widget animate-fade-in border-b-2 pb-5"
       style={{ borderColor: 'var(--sd-rule)' }}
     >
       {/* Dateline Strip */}
       <div
-        className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2 font-mono text-[9.5px] uppercase tracking-[0.14em]"
+        className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2 font-mono text-[9px] uppercase tracking-[0.12em]"
         style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink-muted)' }}
       >
-        <div className="flex items-center gap-2">
-          <Radio className="h-3 w-3 text-[#FF4D1C]" />
+        <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+          <Radio className="h-3 w-3 shrink-0 text-[#FF4D1C]" />
           <span className="font-bold" style={{ color: 'var(--sd-ink)' }}>
-            Hourly Editorial Brief
+            Hourly Brief
           </span>
           <span className="opacity-40">//</span>
           <span>
-            {brief?.generatedBy === 'agy' ? 'Antigravity Local Synthesis' : 'Live Feed Synthesis'}
+            {brief?.generatedBy === 'agy' ? 'AGY Local' : 'Live Feed'}
           </span>
           {brief?.generatedAt && (
             <>
@@ -33,15 +33,27 @@ export default function BriefingWidget({ brief, stats, isRefreshing, onForceBrie
             </>
           )}
         </div>
-        <button
-          onClick={onForceBrief}
-          disabled={isRefreshing}
-          className="keycap-btn px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em]"
-          title="Regenerate hourly brief via local Antigravity"
-        >
-          <RefreshCw className={`h-2.5 w-2.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-          RE-BRIEF
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onAskAboutBrief && (
+            <button
+              onClick={() => onAskAboutBrief(brief)}
+              className="keycap-btn px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.12em]"
+              title="Ask local Antigravity to expand on this brief"
+            >
+              <MessageSquare className="h-2.5 w-2.5 text-[#10B981]" />
+              ASK AGY
+            </button>
+          )}
+          <button
+            onClick={onForceBrief}
+            disabled={isRefreshing}
+            className="keycap-btn px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em]"
+            title="Regenerate hourly brief via local Antigravity"
+          >
+            <RefreshCw className={`h-2.5 w-2.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            RE-BRIEF
+          </button>
+        </div>
       </div>
 
       {/* Editorial Display Headline */}
@@ -94,4 +106,6 @@ export default function BriefingWidget({ brief, stats, isRefreshing, onForceBrie
       )}
     </section>
   );
-}
+});
+
+export default BriefingWidget;

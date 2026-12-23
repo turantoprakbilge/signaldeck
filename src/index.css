@@ -101,6 +101,67 @@
   background-image: radial-gradient(var(--sd-bg-dot) 1px, transparent 1px);
   background-size: 20px 20px;
   color: var(--sd-ink);
+  isolation: isolate;
+}
+
+/* Scroll region & widget layout/paint containment */
+.sd-main-scroll {
+  contain: layout style;
+  overscroll-behavior: contain;
+}
+
+.sd-contain-widget {
+  contain: layout style paint;
+}
+
+/* Smooth offscreen rendering deferral (applied only below the initial fold) */
+.cv-news-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 240px;
+}
+
+.cv-video-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 76px;
+}
+
+.cv-radar-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 248px;
+}
+
+.cv-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 42px;
+}
+
+.cv-media-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 54px;
+}
+
+/* Keep-alive hidden webview: keeps audio alive without allocating -9999px compositor layers */
+.wv-hidden {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+/* Zero hit-test overhead while dragging dock splitter */
+html.sd-resizing,
+html.sd-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+html.sd-resizing .sd-main-scroll {
+  pointer-events: none;
 }
 
 /* Recessed Matte-Carbon Braun/TE Instrument Deck (stays dark anodized in BOTH themes!) */
@@ -216,9 +277,28 @@
   letter-spacing: 0.08em;
 }
 
-/* Ticker marquee pause on hover */
-.ticker-track:hover {
+/* GPU-composited ticker marquee with hover & manual pause */
+.ticker-viewport {
+  contain: strict;
+}
+.ticker-track {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+.ticker-track:hover,
+.ticker-paused {
   animation-play-state: paused;
+}
+
+/* Pause ambient GPU animations automatically when window is minimized or hidden to tray */
+html[data-hidden='true'] .ticker-track,
+html[data-hidden='true'] .animate-led-blink,
+html[data-hidden='true'] .animate-spin,
+html[data-hidden='true'] .animate-ping,
+html[data-hidden='true'] .vinyl-spinning,
+html[data-hidden='true'] .vu-seg-active {
+  animation-play-state: paused !important;
 }
 
 .tabular-nums {
@@ -236,11 +316,11 @@
   );
 }
 
-/* Floating widget surfaces */
+/* Floating widget surfaces (shadow kept compact so it never clips at transparent window bounds) */
 .floating-hw {
   background: linear-gradient(165deg, #171614 0%, #0d0d0c 100%);
   border: 1.5px solid #35322e;
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: #f4f1ea;
 }
 
@@ -249,6 +329,120 @@
   background-image: radial-gradient(var(--sd-bg-dot) 1px, transparent 1px);
   background-size: 16px 16px;
   border: 1.5px solid var(--sd-rule);
-  box-shadow: 5px 5px 0 rgba(21, 20, 18, 0.25), 0 18px 36px rgba(0, 0, 0, 0.28);
+  box-shadow: 3px 3px 0 rgba(21, 20, 18, 0.28), 0 3px 8px rgba(0, 0, 0, 0.26);
   color: var(--sd-ink);
+}
+
+/* === TP-1 Media Deck: Vinyl, Tonearm, VU Meter & Scrubber === */
+@keyframes vinylSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vuPulse {
+  0%, 100% {
+    opacity: 0.16;
+  }
+  35% {
+    opacity: 0.96;
+  }
+  65% {
+    opacity: 0.48;
+  }
+}
+
+.vinyl-spinning {
+  will-change: transform;
+}
+
+.vinyl-paused {
+  will-change: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vinyl-spinning {
+    animation: vinylSpin 7.5s linear infinite;
+  }
+
+  .tonearm-pivot {
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .vu-seg-active {
+    animation: vuPulse 0.72s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ticker,
+  .animate-led-blink,
+  .animate-fade-in {
+    animation: none !important;
+  }
+}
+
+/* Compositor-only GPU bar scale utility */
+.sd-bar-fill {
+  transform-origin: left center;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Keep focus outlines visible on deck controls */
+.hw-deck button:focus-visible,
+.floating-hw button:focus-visible,
+.hw-deck input:focus-visible {
+  outline: 2px solid #ff4d1c;
+  outline-offset: 2px;
+}
+
+/* Brand-consistent range scrubber */
+.sd-range {
+  accent-color: #ff4d1c;
+  color-scheme: dark;
+  background: transparent;
+}
+.sd-range:disabled::-webkit-slider-thumb {
+  opacity: 0;
+}
+.sd-range:disabled::-webkit-slider-runnable-track {
+  background: #2b2926;
+  height: 4px;
+}
+
+/* Tactile draggable splitter between Workspace & Player Dock */
+.sd-splitter {
+  width: 6px;
+  cursor: col-resize;
+  background: var(--sd-surface-alt);
+  border-left: 1px solid var(--sd-rule-soft);
+  border-right: 1px solid var(--sd-rule-soft);
+  transition: background-color 140ms ease;
+  position: relative;
+  flex-shrink: 0;
+}
+.sd-splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 42px;
+  transform: translate(-50%, -50%);
+  background: var(--sd-ink-muted);
+  opacity: 0.45;
+  border-radius: 1px;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+.sd-splitter:hover,
+.sd-splitter-active {
+  background: rgba(255, 77, 28, 0.22);
+}
+.sd-splitter:hover::after,
+.sd-splitter-active::after {
+  background: #ff4d1c;
+  opacity: 1;
 }

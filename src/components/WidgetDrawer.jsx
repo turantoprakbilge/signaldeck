@@ -2,8 +2,9 @@ import React from 'react';
 import { X, Sun, Moon, Bell, BellOff, Clock } from 'lucide-react';
 
 const IN_APP_WIDGETS = [
+  { id: 'media', label: 'TP-1 Sound & Vision Deck', desc: 'Spotify, YouTube Music, YouTube & Live SMTC' },
   { id: 'artificialAnalysis', label: 'Artificial Analysis Top 10 Deck', desc: 'Matrix, 5-axis radar & Pareto map' },
-  { id: 'markets', label: 'Tech & Crypto Markets', desc: 'BTC, ETH, SOL, XRP + 10 AI bellwethers' },
+  { id: 'markets', label: 'Tech & Crypto Markets', desc: 'BTC, ETH, SOL, XRP + 14 equities' },
   { id: 'briefing', label: 'Antigravity Hourly Briefing', desc: 'Executive editorial lede & watch note' },
   { id: 'news', label: 'Zero-Click News Broadsheet', desc: 'Local agy.exe summaries & impact bullets' },
   { id: 'lmarena', label: 'LMArena Cross-Check', desc: 'Human-preference Elo rankings & deltas' },
@@ -12,13 +13,14 @@ const IN_APP_WIDGETS = [
 
 const INTERVALS = [30, 60, 120, 360];
 
-export default function WidgetDrawer({
+const WidgetDrawer = React.memo(function WidgetDrawer({
   open,
   config,
   onClose,
   onToggleInApp,
   onToggleFloating,
-  onUpdateConfig
+  onUpdateConfig,
+  aiModelsInfo = { defaultModel: 'Orchestrator', models: [] }
 }) {
   if (!open) return null;
 
@@ -28,9 +30,9 @@ export default function WidgetDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="flex-1 bg-black/35 backdrop-blur-[1px]" onClick={onClose} />
+      <div className="flex-1 bg-black/45" onClick={onClose} />
       <aside
-        className="flex h-full w-full max-w-[340px] flex-col border-l-2 shadow-2xl"
+        className="sd-contain-widget flex h-full w-full max-w-[340px] flex-col border-l-2 shadow-2xl"
         style={{
           backgroundColor: 'var(--sd-drawer-bg)',
           borderColor: 'var(--sd-rule)',
@@ -91,6 +93,32 @@ export default function WidgetDrawer({
             </div>
           </div>
 
+          {/* Player Dock Placement */}
+          <div>
+            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+              Docked Player Side
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {['left', 'right'].map((side) => {
+                const active = (config?.media?.dockSide || 'right') === side;
+                return (
+                  <button
+                    key={side}
+                    onClick={() => onUpdateConfig({ media: { dockSide: side } })}
+                    className={`border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] transition ${
+                      active
+                        ? 'border-[#FF4D1C] bg-[#FF4D1C] text-[#FAF7F0]'
+                        : 'opacity-65 hover:opacity-100'
+                    }`}
+                    style={!active ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+                  >
+                    Dock {side}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Floating Desktop Widgets */}
           <div>
             <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
@@ -98,9 +126,10 @@ export default function WidgetDrawer({
             </div>
             <div className="space-y-2.5">
               {[
+                { id: 'media', label: 'TP-1 Media Turntable', desc: 'Spotify / YT Music / YouTube mini deck' },
                 { id: 'benchmarks', label: 'Artificial Analysis Pulse', desc: 'Always-on-top IQ/Speed/Cost card' },
                 { id: 'news', label: 'News Brief Index Card', desc: 'Cycling Antigravity summaries' },
-                { id: 'markets', label: 'Markets Ticker Card', desc: 'Live BTC, ETH, SOL, XRP & Tech 10' }
+                { id: 'markets', label: 'Markets Ticker Card', desc: 'Live BTC, ETH, SOL, XRP & 14 stocks' }
               ].map((item) => {
                 const entry = fw[item.id] || { enabled: true, opacity: 0.96 };
                 return (
@@ -191,6 +220,34 @@ export default function WidgetDrawer({
             </div>
           </div>
 
+          {/* Local AI Model (agy.exe) */}
+          <div>
+            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+              AI Model // agy.exe
+            </div>
+            <select
+              value={config?.aiModel || ''}
+              onChange={(e) => onUpdateConfig({ aiModel: e.target.value })}
+              className="w-full cursor-pointer border px-2.5 py-2 font-mono text-[10.5px] font-semibold outline-none focus:border-[#FF4D1C]"
+              style={{
+                borderColor: 'var(--sd-rule-soft)',
+                backgroundColor: 'var(--sd-surface)',
+                color: 'var(--sd-ink)'
+              }}
+              title="Used for Ask AGY copilot, news summarization, and hourly brief"
+            >
+              <option value="">Default ({aiModelsInfo?.defaultModel || 'Orchestrator'})</option>
+              {(aiModelsInfo?.models || []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <div className="mt-1 font-mono text-[8.5px] uppercase tracking-[0.08em]" style={{ color: 'var(--sd-ink-muted)' }}>
+              Applies to Ask AGY, summaries &amp; hourly brief
+            </div>
+          </div>
+
           {/* Refresh Cadence */}
           <div>
             <div className="mb-2 flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
@@ -246,4 +303,6 @@ export default function WidgetDrawer({
       </aside>
     </div>
   );
-}
+});
+
+export default WidgetDrawer;

@@ -1,29 +1,57 @@
 /**
  * Live zero-API-key Markets Fetcher:
  *  - Crypto: BTC, ETH, SOL, XRP via CoinGecko (with Binance 24hr fallback)
- *  - Tech & AI Stocks: NVDA, AAPL, MSFT, GOOGL, AMZN, META, AMD, TSLA, AVGO, TSM via Yahoo Finance v8
+ *  - Equities: NVDA, AAPL, MSFT, GOOGL, AMZN, META, AMD, TSLA, AVGO, TSM, ANT, ALV.DE, SIE.DE, SAP.DE via Yahoo Finance v8
  */
 
 const CRYPTO_IDS = ['bitcoin', 'ethereum', 'solana', 'ripple'];
 const CRYPTO_META = {
-  bitcoin: { symbol: 'BTC', name: 'Bitcoin', pair: 'BTCUSDT' },
-  ethereum: { symbol: 'ETH', name: 'Ethereum', pair: 'ETHUSDT' },
-  solana: { symbol: 'SOL', name: 'Solana', pair: 'SOLUSDT' },
-  ripple: { symbol: 'XRP', name: 'XRP', pair: 'XRPUSDT' }
+  bitcoin: {
+    symbol: 'BTC',
+    name: 'Bitcoin',
+    pair: 'BTCUSDT',
+    logoUrl: 'https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png?1696501400'
+  },
+  ethereum: {
+    symbol: 'ETH',
+    name: 'Ethereum',
+    pair: 'ETHUSDT',
+    logoUrl: 'https://coin-images.coingecko.com/coins/images/279/large/ethereum.png?1696501628'
+  },
+  solana: {
+    symbol: 'SOL',
+    name: 'Solana',
+    pair: 'SOLUSDT',
+    logoUrl: 'https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756'
+  },
+  ripple: {
+    symbol: 'XRP',
+    name: 'XRP',
+    pair: 'XRPUSDT',
+    logoUrl: 'https://coin-images.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png?1696501442'
+  }
 };
 
 const TECH_STOCKS = [
-  { symbol: 'NVDA', name: 'Nvidia' },
-  { symbol: 'AAPL', name: 'Apple' },
-  { symbol: 'MSFT', name: 'Microsoft' },
-  { symbol: 'GOOGL', name: 'Alphabet' },
-  { symbol: 'AMZN', name: 'Amazon' },
-  { symbol: 'META', name: 'Meta' },
-  { symbol: 'AMD', name: 'AMD' },
-  { symbol: 'TSLA', name: 'Tesla' },
-  { symbol: 'AVGO', name: 'Broadcom' },
-  { symbol: 'TSM', name: 'TSMC' },
-  { symbol: 'ALV.DE', name: 'Allianz SE' }
+  { symbol: 'NVDA', name: 'Nvidia', domain: 'nvidia.com' },
+  { symbol: 'AAPL', name: 'Apple', domain: 'apple.com' },
+  { symbol: 'MSFT', name: 'Microsoft', domain: 'microsoft.com' },
+  { symbol: 'GOOGL', name: 'Alphabet', domain: 'abc.xyz' },
+  { symbol: 'AMZN', name: 'Amazon', domain: 'amazon.com' },
+  { symbol: 'META', name: 'Meta', domain: 'meta.com' },
+  { symbol: 'AMD', name: 'AMD', domain: 'amd.com' },
+  { symbol: 'TSLA', name: 'Tesla', domain: 'tesla.com' },
+  { symbol: 'AVGO', name: 'Broadcom', domain: 'broadcom.com' },
+  { symbol: 'TSM', name: 'TSMC', domain: 'tsmc.com' },
+  {
+    symbol: 'ANT',
+    name: 'Anthropic',
+    domain: 'anthropic.com',
+    logoUrl: 'https://artificialanalysis.ai/img/logos/anthropic.svg'
+  },
+  { symbol: 'ALV.DE', name: 'Allianz SE', domain: 'allianz.com' },
+  { symbol: 'SIE.DE', name: 'Siemens AG', domain: 'siemens.com' },
+  { symbol: 'SAP.DE', name: 'SAP SE', domain: 'sap.com' }
 ];
 
 const UA =
@@ -95,6 +123,7 @@ async function fetchCryptoCoinGecko() {
       volume24h: toFinite(c.total_volume),
       high24h: toFinite(c.high_24h),
       low24h: toFinite(c.low_24h),
+      logoUrl: c.image || CRYPTO_META[id].logoUrl,
       sparkline: downsample(c.sparkline_in_7d?.price || [], 24),
       source: 'coingecko'
     };
@@ -126,6 +155,7 @@ async function fetchCryptoBinanceFallback() {
       volume24h: toFinite(row.quoteVolume),
       high24h: toFinite(row.highPrice),
       low24h: toFinite(row.lowPrice),
+      logoUrl: meta.logoUrl,
       sparkline: [],
       source: 'binance'
     };
@@ -209,12 +239,40 @@ async function fetchSingleStock(entry) {
     dayLow: round2(toFinite(meta.regularMarketDayLow)),
     volume: toFinite(meta.regularMarketVolume),
     currency: meta.currency || 'USD',
+    logoUrl: entry.logoUrl || `https://assets.parqet.com/logos/symbol/${encodeURIComponent(entry.symbol)}?format=png`,
+    fallbackLogoUrl: `https://www.google.com/s2/favicons?domain=${entry.domain}&sz=128`,
     sparkline: downsample(points.map((p) => p.close), 24)
   };
 }
 
+const STOCK_CONCURRENCY = 4;
+const MARKETS_COOLDOWN_MS = 5000;
+let inflightMarketsPromise = null;
+let lastMarketsResult = null;
+let lastMarketsAt = 0;
+
+async function mapWithConcurrency(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIdx++;
+        if (idx >= items.length) break;
+        try {
+          results[idx] = { status: 'fulfilled', value: await fn(items[idx], idx) };
+        } catch (reason) {
+          results[idx] = { status: 'rejected', reason };
+        }
+      }
+    })
+  );
+  return results;
+}
+
 async function fetchTechStocks() {
-  const settled = await Promise.allSettled(TECH_STOCKS.map((s) => fetchSingleStock(s)));
+  const settled = await mapWithConcurrency(TECH_STOCKS, STOCK_CONCURRENCY, (s) => fetchSingleStock(s));
   const stocks = [];
   const errors = [];
   settled.forEach((res, idx) => {
@@ -227,33 +285,50 @@ async function fetchTechStocks() {
   return { stocks, errors };
 }
 
-async function fetchAllMarkets(onProgress = () => {}) {
-  onProgress({ phase: 'markets', message: 'Fetching live Tech Stocks & Crypto (BTC, ETH, SOL, XRP)...' });
-  const errors = [];
-
-  const [cryptoRes, stocksRes] = await Promise.allSettled([fetchCrypto(), fetchTechStocks()]);
-
-  const crypto =
-    cryptoRes.status === 'fulfilled'
-      ? cryptoRes.value
-      : (errors.push(`Crypto: ${cryptoRes.reason?.message}`), []);
-
-  let stocks = [];
-  if (stocksRes.status === 'fulfilled') {
-    stocks = stocksRes.value.stocks || [];
-    if (stocksRes.value.errors?.length) {
-      errors.push(...stocksRes.value.errors.map((e) => `Stock ${e}`));
-    }
-  } else {
-    errors.push(`Stocks: ${stocksRes.reason?.message}`);
+async function fetchAllMarkets(onProgress = () => {}, { bypassCooldown = false } = {}) {
+  if (!bypassCooldown && lastMarketsResult && Date.now() - lastMarketsAt < MARKETS_COOLDOWN_MS) {
+    return lastMarketsResult;
   }
+  if (inflightMarketsPromise) return inflightMarketsPromise;
 
-  return {
-    crypto,
-    stocks,
-    fetchedAt: new Date().toISOString(),
-    errors
-  };
+  onProgress({ phase: 'markets', message: 'Fetching live Tech Stocks & Crypto (BTC, ETH, SOL, XRP)...' });
+  inflightMarketsPromise = (async () => {
+    const errors = [];
+    const [cryptoRes, stocksRes] = await Promise.allSettled([fetchCrypto(), fetchTechStocks()]);
+
+    const crypto =
+      cryptoRes.status === 'fulfilled'
+        ? cryptoRes.value
+        : (errors.push(`Crypto: ${cryptoRes.reason?.message}`), []);
+
+    let stocks = [];
+    if (stocksRes.status === 'fulfilled') {
+      stocks = stocksRes.value.stocks || [];
+      if (stocksRes.value.errors?.length) {
+        errors.push(...stocksRes.value.errors.map((e) => `Stock ${e}`));
+      }
+    } else {
+      errors.push(`Stocks: ${stocksRes.reason?.message}`);
+    }
+
+    const result = {
+      crypto,
+      stocks,
+      fetchedAt: new Date().toISOString(),
+      errors
+    };
+    if (crypto.length > 0 || stocks.length > 0) {
+      lastMarketsResult = result;
+      lastMarketsAt = Date.now();
+    }
+    return result;
+  })();
+
+  try {
+    return await inflightMarketsPromise;
+  } finally {
+    inflightMarketsPromise = null;
+  }
 }
 
 module.exports = {

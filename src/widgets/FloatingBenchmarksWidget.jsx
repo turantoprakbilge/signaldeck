@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
+import BrandLogo from '../components/BrandLogo';
+import { getOrgLogos } from '../lib/logos';
 import { formatPrice, formatSpeed, getOrgColor } from '../lib/format';
 
 export default function FloatingBenchmarksWidget() {
@@ -133,7 +135,13 @@ export default function FloatingBenchmarksWidget() {
                       >
                         {String(m.rank).padStart(2, '0')}
                       </span>
-                      <span className="h-3 w-[2.5px] shrink-0" style={{ backgroundColor: color }} />
+                      <BrandLogo
+                        src={getOrgLogos(m.orgLabel, m.creatorLogo).primary}
+                        fallbackSrc={getOrgLogos(m.orgLabel, m.creatorLogo).fallback}
+                        label={m.orgLabel}
+                        color={color}
+                        size={16}
+                      />
                       <span className="truncate text-[11px] font-semibold text-[#F4F1EA]">
                         {m.shortName}
                       </span>
@@ -144,9 +152,9 @@ export default function FloatingBenchmarksWidget() {
                   </div>
                   <div className="hw-tick-track mt-1 h-[4px] w-full overflow-hidden bg-[#0A0A09]">
                     <div
-                      className="h-full transition-all duration-500"
+                      className="sd-bar-fill h-full w-full"
                       style={{
-                        width: `${Math.min(100, pct)}%`,
+                        transform: `scaleX(${Math.max(0.02, Math.min(1, pct / 100))})`,
                         backgroundColor: m.rank === 1 ? '#FF4D1C' : color
                       }}
                     />

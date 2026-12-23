@@ -9,8 +9,11 @@ import {
   DollarSign,
   Clock,
   Brain,
-  Award
+  Award,
+  MessageSquare
 } from 'lucide-react';
+import BrandLogo from './BrandLogo';
+import { getOrgLogos } from '../lib/logos';
 import {
   formatContext,
   formatLatency,
@@ -188,6 +191,48 @@ function RadarCompareView({ candidates }) {
     return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)];
   };
 
+  const staticRadarGrid = useMemo(
+    () => (
+      <>
+        {/* Concentric Pentagons */}
+        {[25, 50, 75, 100].map((lvl) => (
+          <polygon
+            key={lvl}
+            points={axes.map((_, i) => pointAt(i, lvl).join(',')).join(' ')}
+            fill="none"
+            stroke="#2E2C28"
+            strokeWidth={lvl === 100 ? 1.2 : 0.8}
+            strokeDasharray={lvl === 50 ? '3 3' : undefined}
+          />
+        ))}
+        {/* Spokes & Axis Labels */}
+        {axes.map((ax, i) => {
+          const [x2, y2] = pointAt(i, 100);
+          const [lx, ly] = pointAt(i, 122);
+          return (
+            <g key={ax.key}>
+              <line x1={cx} y1={cy} x2={x2} y2={y2} stroke="#2A2825" strokeWidth="1" />
+              <text
+                x={lx}
+                y={ly}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill="#A39E93"
+                fontSize="9"
+                fontFamily="JetBrains Mono, monospace"
+                fontWeight="600"
+                letterSpacing="0.08em"
+              >
+                {ax.label}
+              </text>
+            </g>
+          );
+        })}
+      </>
+    ),
+    [axes]
+  );
+
   return (
     <div className="space-y-4">
       {/* Selector Pills */}
@@ -198,6 +243,7 @@ function RadarCompareView({ candidates }) {
         {candidates.slice(0, 10).map((m) => {
           const on = activeIds.includes(m.id);
           const color = getOrgColor(m.orgLabel, m.creatorColor);
+          const logos = getOrgLogos(m.orgLabel, m.creatorLogo);
           return (
             <button
               key={m.id}
@@ -208,9 +254,12 @@ function RadarCompareView({ candidates }) {
                   : 'border-[#2E2C28] bg-[#141413] text-[#8E897E] hover:border-[#4A4740] hover:text-[#D5D0C5]'
               }`}
             >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: on ? color : '#4A4740' }}
+              <BrandLogo
+                src={logos.primary}
+                fallbackSrc={logos.fallback}
+                label={m.orgLabel}
+                color={color}
+                size={14}
               />
               <span className="max-w-[130px] truncate">{m.shortName}</span>
             </button>
@@ -222,40 +271,7 @@ function RadarCompareView({ candidates }) {
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="hw-well flex items-center justify-center p-2 lg:col-span-6">
           <svg viewBox="0 0 380 304" className="h-[280px] w-full max-w-[380px]">
-            {/* Concentric Pentagons */}
-            {[25, 50, 75, 100].map((lvl) => (
-              <polygon
-                key={lvl}
-                points={axes.map((_, i) => pointAt(i, lvl).join(',')).join(' ')}
-                fill="none"
-                stroke="#2E2C28"
-                strokeWidth={lvl === 100 ? 1.2 : 0.8}
-                strokeDasharray={lvl === 50 ? '3 3' : undefined}
-              />
-            ))}
-            {/* Spokes & Axis Labels */}
-            {axes.map((ax, i) => {
-              const [x2, y2] = pointAt(i, 100);
-              const [lx, ly] = pointAt(i, 122);
-              return (
-                <g key={ax.key}>
-                  <line x1={cx} y1={cy} x2={x2} y2={y2} stroke="#2A2825" strokeWidth="1" />
-                  <text
-                    x={lx}
-                    y={ly}
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fill="#A39E93"
-                    fontSize="9"
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight="600"
-                    letterSpacing="0.08em"
-                  >
-                    {ax.label}
-                  </text>
-                </g>
-              );
-            })}
+            {staticRadarGrid}
 
             {/* Model Polygons */}
             {activeModels.map((m) => {
@@ -296,19 +312,25 @@ function RadarCompareView({ candidates }) {
             <thead>
               <tr className="border-b border-[#2E2C28] text-left text-[9px] uppercase tracking-[0.1em] text-[#8E897E]">
                 <th className="pb-2 pr-2">METRIC</th>
-                {activeModels.map((m) => (
-                  <th key={m.id} className="pb-2 px-1.5 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: getOrgColor(m.orgLabel, m.creatorColor) }}
-                      />
-                      <span className="max-w-[78px] truncate text-[#F4F1EA]">
-                        {m.shortName.split('(')[0].trim()}
-                      </span>
-                    </div>
-                  </th>
-                ))}
+                {activeModels.map((m) => {
+                  const logos = getOrgLogos(m.orgLabel, m.creatorLogo);
+                  return (
+                    <th key={m.id} className="pb-2 px-1.5 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <BrandLogo
+                          src={logos.primary}
+                          fallbackSrc={logos.fallback}
+                          label={m.orgLabel}
+                          color={getOrgColor(m.orgLabel, m.creatorColor)}
+                          size={14}
+                        />
+                        <span className="max-w-[78px] truncate text-[#F4F1EA]">
+                          {m.shortName.split('(')[0].trim()}
+                        </span>
+                      </div>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#22211E]">
@@ -446,6 +468,119 @@ function FrontierMapView({ scatterModels }) {
     pts.find((p) => p.id === (hoveredId || lockedId)) ||
     pts.find((p) => (xMode === 'cost' ? p.isParetoCost : p.isParetoSpeed)) ||
     pts[0];
+  const activeLogos = useMemo(
+    () => (activeModel ? getOrgLogos(activeModel.orgLabel, activeModel.creatorLogo) : null),
+    [activeModel?.orgLabel, activeModel?.creatorLogo]
+  );
+
+  const staticGrid = useMemo(
+    () => (
+      <>
+        {yTicks.map((val) => {
+          const y = mapY(val);
+          return (
+            <g key={`y-${val}`}>
+              <line x1={pad.left} y1={y} x2={W - pad.right} y2={y} stroke="#23221F" strokeDasharray="3 4" />
+              <text
+                x={pad.left - 8}
+                y={y}
+                textAnchor="end"
+                dominantBaseline="middle"
+                fill="#7D786E"
+                fontSize="9"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                {val}
+              </text>
+            </g>
+          );
+        })}
+        {xTicks.map((tk, i) => (
+          <g key={`x-${i}`}>
+            <line x1={tk.x} y1={pad.top} x2={tk.x} y2={H - pad.bottom} stroke="#1D1C1A" />
+            <text
+              x={tk.x}
+              y={H - pad.bottom + 14}
+              textAnchor="middle"
+              fill="#7D786E"
+              fontSize="9"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              {tk.label}
+            </text>
+          </g>
+        ))}
+        <text
+          x={pad.left + plotW / 2}
+          y={H - 6}
+          textAnchor="middle"
+          fill="#9E988C"
+          fontSize="9"
+          fontFamily="JetBrains Mono, monospace"
+          letterSpacing="0.1em"
+        >
+          {xMode === 'cost'
+            ? 'BLENDED COST PER 1M TOKENS (USD, LOG SCALE — LEFT IS CHEAPER)'
+            : 'OUTPUT SPEED (TOKENS / SECOND — RIGHT IS FASTER)'}
+        </text>
+        {frontierLine && (
+          <polyline
+            points={frontierLine}
+            fill="none"
+            stroke="#FF4D1C"
+            strokeWidth="1.8"
+            strokeDasharray="4 3"
+            opacity="0.9"
+          />
+        )}
+      </>
+    ),
+    [yTicks, xTicks, mapY, frontierLine, xMode]
+  );
+
+  const staticBubbles = useMemo(
+    () =>
+      pts.map((p) => {
+        const x = mapX(p);
+        const y = mapY(p.intelligenceIndex);
+        const r = radiusFor(p);
+        const color = getOrgColor(p.orgLabel, p.creatorColor);
+        const isFrontier = xMode === 'cost' ? p.isParetoCost : p.isParetoSpeed;
+        return (
+          <g
+            key={p.id}
+            className="cursor-pointer"
+            onMouseEnter={() => setHoveredId(p.id)}
+            onMouseLeave={() => setHoveredId(null)}
+            onClick={() => setLockedId((cur) => (cur === p.id ? null : p.id))}
+          >
+            <circle
+              cx={x}
+              cy={y}
+              r={r}
+              fill={color}
+              fillOpacity={isFrontier ? 0.9 : 0.45}
+              stroke={isFrontier ? '#F4F1EA' : '#0C0C0B'}
+              strokeWidth={isFrontier ? 1.4 : 0.8}
+            />
+            {isFrontier && (
+              <text
+                x={x}
+                y={y - r - 5}
+                textAnchor="middle"
+                fill="#F4F1EA"
+                fontSize="8"
+                fontFamily="JetBrains Mono, monospace"
+                fontWeight="600"
+              >
+                {p.shortName.split('(')[0].trim().slice(0, 14)}
+              </text>
+            )}
+          </g>
+        );
+      }),
+    [pts, mapX, mapY, radiusFor, xMode]
+  );
 
   return (
     <div className="space-y-3">
@@ -484,64 +619,7 @@ function FrontierMapView({ scatterModels }) {
       {/* SVG Stage */}
       <div className="hw-well p-2">
         <svg viewBox={`0 0 ${W} ${H}`} className="h-[260px] w-full">
-          {/* Grid lines */}
-          {yTicks.map((val) => {
-            const y = mapY(val);
-            return (
-              <g key={`y-${val}`}>
-                <line x1={pad.left} y1={y} x2={W - pad.right} y2={y} stroke="#23221F" strokeDasharray="3 4" />
-                <text
-                  x={pad.left - 8}
-                  y={y}
-                  textAnchor="end"
-                  dominantBaseline="middle"
-                  fill="#7D786E"
-                  fontSize="9"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {val}
-                </text>
-              </g>
-            );
-          })}
-          {xTicks.map((tk, i) => (
-            <g key={`x-${i}`}>
-              <line x1={tk.x} y1={pad.top} x2={tk.x} y2={H - pad.bottom} stroke="#1D1C1A" />
-              <text
-                x={tk.x}
-                y={H - pad.bottom + 14}
-                textAnchor="middle"
-                fill="#7D786E"
-                fontSize="9"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                {tk.label}
-              </text>
-            </g>
-          ))}
-          <text
-            x={pad.left + plotW / 2}
-            y={H - 6}
-            textAnchor="middle"
-            fill="#9E988C"
-            fontSize="9"
-            fontFamily="JetBrains Mono, monospace"
-            letterSpacing="0.1em"
-          >
-            {xMode === 'cost' ? 'BLENDED COST PER 1M TOKENS (USD, LOG SCALE — LEFT IS CHEAPER)' : 'OUTPUT SPEED (TOKENS / SECOND — RIGHT IS FASTER)'}
-          </text>
-
-          {/* Pareto Frontier Wire */}
-          {frontierLine && (
-            <polyline
-              points={frontierLine}
-              fill="none"
-              stroke="#FF4D1C"
-              strokeWidth="1.8"
-              strokeDasharray="4 3"
-              opacity="0.9"
-            />
-          )}
+          {staticGrid}
 
           {/* Crosshair Reticle for Active Model */}
           {activeModel && (
@@ -567,50 +645,19 @@ function FrontierMapView({ scatterModels }) {
             </g>
           )}
 
-          {/* Bubbles */}
-          {pts.map((p) => {
-            const x = mapX(p);
-            const y = mapY(p.intelligenceIndex);
-            const r = radiusFor(p);
-            const color = getOrgColor(p.orgLabel, p.creatorColor);
-            const isFrontier = xMode === 'cost' ? p.isParetoCost : p.isParetoSpeed;
-            const isActive = activeModel?.id === p.id;
-            return (
-              <g
-                key={p.id}
-                className="cursor-pointer"
-                onMouseEnter={() => setHoveredId(p.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onClick={() => setLockedId(lockedId === p.id ? null : p.id)}
-              >
-                {isActive && (
-                  <circle cx={x} cy={y} r={r + 5} fill="none" stroke="#FF4D1C" strokeWidth="1.5" />
-                )}
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={r}
-                  fill={color}
-                  fillOpacity={isFrontier || isActive ? 0.9 : 0.45}
-                  stroke={isFrontier ? '#F4F1EA' : '#0C0C0B'}
-                  strokeWidth={isFrontier ? 1.4 : 0.8}
-                />
-                {isFrontier && (
-                  <text
-                    x={x}
-                    y={y - r - 5}
-                    textAnchor="middle"
-                    fill="#F4F1EA"
-                    fontSize="8"
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight="600"
-                  >
-                    {p.shortName.split('(')[0].trim().slice(0, 14)}
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          {staticBubbles}
+
+          {activeModel && (
+            <circle
+              cx={mapX(activeModel)}
+              cy={mapY(activeModel.intelligenceIndex)}
+              r={radiusFor(activeModel) + 5}
+              fill="none"
+              stroke="#FF4D1C"
+              strokeWidth="1.5"
+              pointerEvents="none"
+            />
+          )}
         </svg>
       </div>
 
@@ -618,9 +665,12 @@ function FrontierMapView({ scatterModels }) {
       {activeModel && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-[#2E2C28] bg-[#1A1917] px-3 py-2 font-mono text-[10.5px]">
           <div className="flex items-center gap-2">
-            <span
-              className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: getOrgColor(activeModel.orgLabel, activeModel.creatorColor) }}
+            <BrandLogo
+              src={activeLogos.primary}
+              fallbackSrc={activeLogos.fallback}
+              label={activeModel.orgLabel}
+              color={getOrgColor(activeModel.orgLabel, activeModel.creatorColor)}
+              size={20}
             />
             <span className="font-sans text-[12.5px] font-bold text-[#F4F1EA]">
               {activeModel.shortName}
@@ -665,7 +715,7 @@ function FrontierMapView({ scatterModels }) {
 /* -------------------------------------------------------------------------- */
 /*  Main Artificial Analysis Hardware Instrument Deck                         */
 /* -------------------------------------------------------------------------- */
-export default function ArtificialAnalysisDeck({ data }) {
+const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data, onAskAboutModel }) {
   const [mode, setMode] = useState('matrix');
   const [sortKey, setSortKey] = useState('intelligence');
   const [familyOnly, setFamilyOnly] = useState(false);
@@ -746,7 +796,7 @@ export default function ArtificialAnalysisDeck({ data }) {
   const radarCandidates = (data?.top10Families?.length ? data.top10Families : data?.top10Intelligence) || [];
 
   return (
-    <section className="hw-deck flex flex-col">
+    <section className="hw-deck sd-contain-widget flex flex-col">
       {/* Top Anodized Instrument Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2B2926] px-4 py-3">
         <div>
@@ -849,6 +899,7 @@ export default function ArtificialAnalysisDeck({ data }) {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 {podium.map((m) => {
                   const color = getOrgColor(m.orgLabel, m.creatorColor);
+                  const logos = getOrgLogos(m.orgLabel, m.creatorLogo);
                   return (
                     <div
                       key={`pod-${m.id}`}
@@ -860,7 +911,14 @@ export default function ArtificialAnalysisDeck({ data }) {
                         style={{ backgroundColor: color }}
                       />
                       <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.12em]">
-                        <span className={m.rank === 1 ? 'font-bold text-[#FF4D1C]' : 'text-[#8E897E]'}>
+                        <span className={`flex items-center gap-1.5 ${m.rank === 1 ? 'font-bold text-[#FF4D1C]' : 'text-[#8E897E]'}`}>
+                          <BrandLogo
+                            src={logos.primary}
+                            fallbackSrc={logos.fallback}
+                            label={m.orgLabel}
+                            color={color}
+                            size={16}
+                          />
                           #{String(m.rank).padStart(2, '0')} {m.orgLabel}
                         </span>
                         <span className="text-[#6F6A60]">{formatContext(m.contextWindow)}</span>
@@ -891,17 +949,17 @@ export default function ArtificialAnalysisDeck({ data }) {
             {/* Top 10 Precision Instrument Rows */}
             <div className="border-t border-[#2B2926]">
               {/* Column Labels */}
-              <div className="hidden grid-cols-12 items-center gap-2 border-b border-[#252320] px-2 py-1.5 font-mono text-[8.5px] uppercase tracking-[0.12em] text-[#7D786E] md:grid">
-                <div className="col-span-5">MODEL / CREATOR</div>
-                <div className="col-span-3">
+              <div className="hidden items-center gap-2 border-b border-[#252320] px-2 py-1.5 font-mono text-[8.5px] uppercase tracking-[0.12em] text-[#7D786E] md:grid md:grid-cols-[minmax(0,1fr)_88px_40px_42px_48px_60px]">
+                <div>MODEL / CREATOR</div>
+                <div>
                   {sortKey === 'intelligence'
-                    ? 'IQ INDEX BAR'
+                    ? 'IQ BAR'
                     : `${SORT_OPTIONS.find((s) => s.id === sortKey)?.label} BAR`}
                 </div>
-                <div className="col-span-1 text-right">IQ</div>
-                <div className="col-span-1 text-right">TOK/S</div>
-                <div className="col-span-1 text-right">$/1M</div>
-                <div className="col-span-1 text-right">TTFT</div>
+                <div className="text-right">IQ</div>
+                <div className="text-right">TOK/S</div>
+                <div className="text-right">$/1M</div>
+                <div className="text-right">TTFT</div>
               </div>
 
               {top10.length === 0 ? (
@@ -923,17 +981,18 @@ export default function ArtificialAnalysisDeck({ data }) {
                     }
                     const isExpanded = expandedId === m.id;
                     const subs = m.subScores || {};
+                    const logos = getOrgLogos(m.orgLabel, m.creatorLogo);
 
                     return (
                       <div key={m.id}>
                         <button
                           onClick={() => setExpandedId(isExpanded ? null : m.id)}
-                          className={`grid w-full grid-cols-12 items-center gap-2 px-2 py-2.5 text-left transition ${
+                          className={`grid w-full grid-cols-12 items-center gap-2 px-2 py-2.5 text-left transition md:grid-cols-[minmax(0,1fr)_88px_40px_42px_48px_60px] ${
                             isExpanded ? 'bg-[#1E1D1B]' : 'hover:bg-[#191816]'
                           }`}
                         >
                           {/* Model & Rank */}
-                          <div className="col-span-7 flex min-w-0 items-center gap-2 md:col-span-5">
+                          <div className="col-span-7 flex min-w-0 items-center gap-2 md:col-span-1">
                             <span
                               className={`w-5 shrink-0 font-mono text-[10px] font-bold tabular-nums ${
                                 m.rank === 1 ? 'text-[#FF4D1C]' : 'text-[#7D786E]'
@@ -942,6 +1001,13 @@ export default function ArtificialAnalysisDeck({ data }) {
                               {String(m.rank).padStart(2, '0')}
                             </span>
                             <span className="h-5 w-[3px] shrink-0" style={{ backgroundColor: color }} />
+                            <BrandLogo
+                              src={logos.primary}
+                              fallbackSrc={logos.fallback}
+                              label={m.orgLabel}
+                              color={color}
+                              size={18}
+                            />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate text-[12px] font-semibold text-[#F4F1EA]">
@@ -968,12 +1034,12 @@ export default function ArtificialAnalysisDeck({ data }) {
                           </div>
 
                           {/* Analog Segmented Bar */}
-                          <div className="col-span-3 hidden items-center gap-2 md:flex">
+                          <div className="hidden items-center gap-2 md:flex">
                             <div className="hw-tick-track relative h-3 flex-1 overflow-hidden bg-[#0D0D0C]">
                               <div
-                                className="h-full transition-all duration-500"
+                                className="sd-bar-fill h-full w-full"
                                 style={{
-                                  width: `${barPct}%`,
+                                  transform: `scaleX(${Math.max(0.02, barPct / 100)})`,
                                   backgroundColor: m.rank === 1 ? '#FF4D1C' : color,
                                   opacity: 0.92
                                 }}
@@ -982,16 +1048,16 @@ export default function ArtificialAnalysisDeck({ data }) {
                           </div>
 
                           {/* Numeric Readouts */}
-                          <div className="col-span-1 hidden text-right font-mono text-[11px] font-bold tabular-nums text-[#F4F1EA] md:block">
+                          <div className="hidden whitespace-nowrap text-right font-mono text-[11px] font-bold tabular-nums text-[#F4F1EA] md:block">
                             {m.intelligenceIndex.toFixed(1)}
                           </div>
-                          <div className="col-span-1 hidden text-right font-mono text-[10.5px] tabular-nums text-[#10B981] md:block">
+                          <div className="hidden whitespace-nowrap text-right font-mono text-[10.5px] tabular-nums text-[#10B981] md:block">
                             {formatSpeed(m.outputSpeed)}
                           </div>
-                          <div className="col-span-1 hidden text-right font-mono text-[10px] tabular-nums text-[#F59E0B] md:block">
+                          <div className="hidden whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-[#F59E0B] md:block">
                             {formatPrice(m.blendedPrice)}
                           </div>
-                          <div className="col-span-1 hidden items-center justify-end gap-0.5 text-right font-mono text-[9.5px] tabular-nums text-[#A39E93] md:flex">
+                          <div className="hidden items-center justify-end gap-0.5 whitespace-nowrap text-right font-mono text-[9.5px] tabular-nums text-[#A39E93] md:flex">
                             <span>{formatLatency(m.ttft)}</span>
                             {isExpanded ? (
                               <ChevronUp className="h-3 w-3 shrink-0 text-[#FF4D1C]" />
@@ -1021,9 +1087,23 @@ export default function ArtificialAnalysisDeck({ data }) {
                           <div className="animate-fade-in border-t border-[#2E2C28] bg-[#0E0E0D] px-4 py-3">
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8E897E]">
                               <span>Sub-Benchmark Telemetry — {m.name}</span>
-                              <span>
-                                IN {formatPrice(m.priceInput)} · OUT {formatPrice(m.priceOutput)} / 1M
-                              </span>
+                              <div className="flex items-center gap-3">
+                                <span>
+                                  IN {formatPrice(m.priceInput)} · OUT {formatPrice(m.priceOutput)} / 1M
+                                </span>
+                                {onAskAboutModel && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onAskAboutModel(m);
+                                    }}
+                                    className="hw-key flex items-center gap-1 px-2 py-0.5 text-[8.5px] font-bold text-[#10B981] hover:border-[#10B981]"
+                                  >
+                                    <MessageSquare className="h-2.5 w-2.5" />
+                                    ASK AGY
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                               {[
@@ -1062,4 +1142,6 @@ export default function ArtificialAnalysisDeck({ data }) {
       </div>
     </section>
   );
-}
+});
+
+export default ArtificialAnalysisDeck;

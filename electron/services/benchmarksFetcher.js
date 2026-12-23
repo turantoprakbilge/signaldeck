@@ -14,8 +14,9 @@ const ENDPOINTS = {
 };
 
 const FETCH_TIMEOUT_MS = 25000;
+const conditionalCache = new Map();
 
-async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS, accept = 'application/json, text/csv, text/plain, */*') {
+async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS, accept = 'application/json, text/csv, text/plain, */*', extraHeaders = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -24,9 +25,11 @@ async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS, accept = 'app
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        Accept: accept
+        Accept: accept,
+        ...extraHeaders
       }
     });
+    if (res.status === 304) return res;
     if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
     return res;
   } finally {
@@ -35,67 +38,101 @@ async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS, accept = 'app
 }
 
 /**
- * RFC-4180 compliant CSV parser that properly handles quoted fields
- * containing commas, escaped quotes (""), and embedded newlines.
+ * RFC-4180 compliant slice-based CSV parser that properly handles quoted fields
+ * containing commas, escaped quotes (""), and embedded newlines without char-by-char concatenation.
  */
 function parseCSV(text) {
   const rows = [];
   let row = [];
-  let field = '';
-  let inQuotes = false;
   const len = text.length;
+  let i = 0;
 
-  for (let i = 0; i < len; i++) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (i + 1 < len && text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
+  while (i < len) {
+    let field = '';
+    if (text.charCodeAt(i) === 34 /* " */) {
+      i++;
+      let start = i;
+      let parts = null;
+      while (i < len) {
+        const nextQuote = text.indexOf('"', i);
+        if (nextQuote === -1) {
+          i = len;
+          break;
         }
-      } else {
-        field += ch;
+        if (nextQuote + 1 < len && text.charCodeAt(nextQuote + 1) === 34) {
+          if (!parts) parts = [];
+          parts.push(text.slice(start, nextQuote));
+          i = nextQuote + 2;
+          start = i;
+        } else {
+          if (parts) {
+            parts.push(text.slice(start, nextQuote));
+            field = parts.join('"');
+          } else {
+            field = text.slice(start, nextQuote);
+          }
+          i = nextQuote + 1;
+          break;
+        }
+      }
+      if (i === len && !field) {
+        field = parts ? parts.join('"') + text.slice(start) : text.slice(start);
+      }
+      // Advance to next delimiter or newline
+      while (i < len) {
+        const cc = text.charCodeAt(i);
+        if (cc === 44 /* , */ || cc === 13 /* \r */ || cc === 10 /* \n */) break;
+        i++;
       }
     } else {
-      if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === ',') {
-        row.push(field);
-        field = '';
-      } else if (ch === '\r') {
-        if (i + 1 < len && text[i + 1] === '\n') i++;
-        row.push(field);
-        field = '';
-        if (row.length > 1 || row[0] !== '') rows.push(row);
-        row = [];
-      } else if (ch === '\n') {
-        row.push(field);
-        field = '';
-        if (row.length > 1 || row[0] !== '') rows.push(row);
-        row = [];
-      } else {
-        field += ch;
+      const start = i;
+      while (i < len) {
+        const cc = text.charCodeAt(i);
+        if (cc === 44 || cc === 13 || cc === 10) break;
+        i++;
       }
+      field = text.slice(start, i);
+    }
+
+    row.push(field);
+
+    if (i >= len) {
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      break;
+    }
+    const delim = text.charCodeAt(i);
+    if (delim === 44 /* , */) {
+      i++;
+      if (i === len) {
+        row.push('');
+        rows.push(row);
+      }
+    } else {
+      if (delim === 13 /* \r */ && i + 1 < len && text.charCodeAt(i + 1) === 10 /* \n */) {
+        i += 2;
+      } else {
+        i++;
+      }
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
     }
   }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    if (row.length > 1 || row[0] !== '') rows.push(row);
-  }
+
   if (rows.length === 0) return [];
   const header = rows[0].map((h) => h.trim().replace(/^\uFEFF/, ''));
-  const result = [];
+  const headerLen = header.length;
+  const result = new Array(Math.max(0, rows.length - 1));
+  let outIdx = 0;
   for (let r = 1; r < rows.length; r++) {
     const vals = rows[r];
     if (vals.length === 1 && vals[0] === '') continue;
     const obj = {};
-    for (let c = 0; c < header.length; c++) {
+    for (let c = 0; c < headerLen; c++) {
       obj[header[c]] = vals[c] !== undefined ? vals[c] : '';
     }
-    result.push(obj);
+    result[outIdx++] = obj;
   }
+  result.length = outIdx;
   return result;
 }
 
@@ -265,6 +302,11 @@ async function fetchArtificialAnalysis() {
         creator: creatorRaw,
         orgLabel: creator,
         creatorColor: m.modelCreatorColor || '#FF4D1C',
+        creatorLogo: m.modelCreatorLogo
+          ? m.modelCreatorLogo.startsWith('http')
+            ? m.modelCreatorLogo
+            : `https://artificialanalysis.ai${m.modelCreatorLogo}`
+          : null,
         intelligenceIndex: iq,
         omniscience: numOrNull(m.omniscience, 1),
         outputSpeed: outputSpeed !== null && outputSpeed > 0 ? outputSpeed : null,
@@ -381,8 +423,28 @@ async function fetchArtificialAnalysis() {
     isParetoSpeed: paretoSpeedSet.has(m.id)
   }));
 
-  // Keep a lean top 80 list for UI lab filters / variant toggling without bloating cache.json
-  const models = withRanks(normalized.slice(0, 80));
+  // Keep top 80 by intelligence PLUS any model referenced by top10* or scatterModels
+  // so disk dehydration in store.js stays 100% lossless with zero orphaned IDs.
+  const rankedModels = withRanks(normalized);
+  const rankMap = new Map(rankedModels.map((m) => [m.id, m]));
+  const keptIds = new Set(rankedModels.slice(0, 80).map((m) => m.id));
+  for (const list of [
+    top10Intelligence,
+    top10Families,
+    top10Speed,
+    top10Value,
+    top10Cost,
+    top10Latency,
+    scatterModels
+  ]) {
+    for (const item of list) {
+      if (item?.id) keptIds.add(item.id);
+    }
+  }
+  const models = Array.from(keptIds)
+    .map((id) => rankMap.get(id))
+    .filter(Boolean)
+    .sort((a, b) => a.rank - b.rank);
 
   return {
     meta: {
@@ -410,7 +472,15 @@ async function fetchArtificialAnalysis() {
 }
 
 async function fetchLMArena() {
-  const res = await fetchWithTimeout(ENDPOINTS.lmarena, 25000);
+  const cached = conditionalCache.get(ENDPOINTS.lmarena);
+  const headers = {};
+  if (cached?.etag) headers['If-None-Match'] = cached.etag;
+  if (cached?.lastModified) headers['If-Modified-Since'] = cached.lastModified;
+
+  const res = await fetchWithTimeout(ENDPOINTS.lmarena, 25000, 'text/csv, text/plain, */*', headers);
+  if (res.status === 304 && cached?.data) {
+    return cached.data;
+  }
   const text = await res.text();
   const rows = parseCSV(text);
 
@@ -470,12 +540,18 @@ async function fetchLMArena() {
       };
     });
 
-  return {
+  const payload = {
     snapshotDate: latestDate,
     previousDate: prevDate,
     totalModels: latest.length,
     models: latest
   };
+  conditionalCache.set(ENDPOINTS.lmarena, {
+    etag: res.headers.get('etag') || null,
+    lastModified: res.headers.get('last-modified') || null,
+    data: payload
+  });
+  return payload;
 }
 
 async function fetchOpenRouter() {
@@ -485,7 +561,7 @@ async function fetchOpenRouter() {
     throw new Error('OpenRouter API missing data array');
   }
 
-  const models = json.data
+  const allModels = json.data
     .map((m) => {
       const promptPerTok = toFiniteNumber(m.pricing?.prompt);
       const completionPerTok = toFiniteNumber(m.pricing?.completion);
@@ -510,20 +586,28 @@ async function fetchOpenRouter() {
         isOpenWeight: Boolean(m.is_open_weight),
         isFree: blendedPer1M === 0,
         createdAt: createdMs ? new Date(createdMs).toISOString() : null,
-        createdTs: createdMs || 0,
-        description: (m.description || '').slice(0, 260)
+        createdTs: createdMs || 0
       };
     })
-    .filter((m) => m.id);
+    .filter((m) => m.id)
+    .sort((a, b) => (b.createdTs || 0) - (a.createdTs || 0));
 
   return {
-    totalModels: models.length,
-    models
+    totalModels: allModels.length,
+    models: allModels.slice(0, 30)
   };
 }
 
 async function fetchEpochAI() {
-  const res = await fetchWithTimeout(ENDPOINTS.epoch, 25000);
+  const cached = conditionalCache.get(ENDPOINTS.epoch);
+  const headers = {};
+  if (cached?.etag) headers['If-None-Match'] = cached.etag;
+  if (cached?.lastModified) headers['If-Modified-Since'] = cached.lastModified;
+
+  const res = await fetchWithTimeout(ENDPOINTS.epoch, 25000, 'text/csv, text/plain, */*', headers);
+  if (res.status === 304 && cached?.data) {
+    return cached.data;
+  }
   const text = await res.text();
   const rows = parseCSV(text);
 
@@ -555,10 +639,16 @@ async function fetchEpochAI() {
     .filter(Boolean)
     .sort((a, b) => b.publicationDate.localeCompare(a.publicationDate));
 
-  return {
+  const payload = {
     totalModels: drops.length,
     recentDrops: drops.slice(0, 40)
   };
+  conditionalCache.set(ENDPOINTS.epoch, {
+    etag: res.headers.get('etag') || null,
+    lastModified: res.headers.get('last-modified') || null,
+    data: payload
+  });
+  return payload;
 }
 
 async function fetchAllBenchmarks(onProgress = () => {}) {

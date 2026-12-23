@@ -4,9 +4,17 @@
  * strictly extracts JSON, and gracefully falls back per article on errors.
  */
 
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
+const { promisify } = require('util');
 const fs = require('fs');
 const path = require('path');
+
+const execFileAsync = promisify(execFile);
+
+const MAX_STDOUT_BYTES = 256 * 1024;
+const MAX_STDERR_BYTES = 64 * 1024;
+const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
+const POSITIVE_MODELS_TTL_MS = 5 * 60 * 1000;
 
 const DEFAULT_AGY_PATH = process.env.LOCALAPPDATA
   ? path.join(
@@ -29,50 +37,181 @@ const ALLOWED_CATEGORIES = new Set([
 ]);
 
 let cachedAgyPath = null;
+let cachedAgyCheckedAt = 0;
+let inflightAgyResolve = null;
 
-function resolveAgyPath() {
-  if (cachedAgyPath && fs.existsSync(cachedAgyPath)) return cachedAgyPath;
+let cachedModels = null;
+let cachedModelsAt = 0;
+let inflightListModels = null;
 
-  if (DEFAULT_AGY_PATH && fs.existsSync(DEFAULT_AGY_PATH)) {
-    cachedAgyPath = DEFAULT_AGY_PATH;
-    return cachedAgyPath;
+let cachedDefaultModel = null;
+let cachedDefaultModelAt = 0;
+
+function readDefaultAgyModel() {
+  if (cachedDefaultModel && Date.now() - cachedDefaultModelAt < 60 * 1000) {
+    return cachedDefaultModel;
   }
-
   try {
-    const found = execFileSync('where.exe', ['agy'], {
-      encoding: 'utf8',
-      timeout: 4000,
-      windowsHide: true
-    })
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter((s) => s && fs.existsSync(s));
-    if (found.length > 0) {
-      cachedAgyPath = found[0];
-      return cachedAgyPath;
+    const profile = process.env.USERPROFILE || process.env.HOME || '';
+    const settingsPath = path.join(profile, '.gemini', 'antigravity-cli', 'settings.json');
+    if (fs.existsSync(settingsPath)) {
+      const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+      if (parsed && typeof parsed.model === 'string' && parsed.model.trim()) {
+        cachedDefaultModel = parsed.model.trim();
+        cachedDefaultModelAt = Date.now();
+        return cachedDefaultModel;
+      }
     }
   } catch {
     // ignore
   }
-
-  return null;
+  cachedDefaultModel = 'CLI default';
+  cachedDefaultModelAt = Date.now();
+  return cachedDefaultModel;
 }
 
-function runAgyPrompt(prompt, timeoutSec = 120) {
-  const agyPath = resolveAgyPath();
+function isSafeModelId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9._-]{1,80}$/.test(id.trim());
+}
+
+function killProcessTree(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === 'win32') {
+    try {
+      const tk = spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], {
+        shell: false,
+        windowsHide: true,
+        stdio: 'ignore'
+      });
+      tk.on('error', () => {
+        try { child.kill('SIGTERM'); } catch {}
+      });
+      return;
+    } catch {}
+  }
+  try { child.kill('SIGTERM'); } catch {}
+}
+
+async function resolveAgyPath() {
+  if (cachedAgyPath && Date.now() - cachedAgyCheckedAt < POSITIVE_MODELS_TTL_MS) {
+    return cachedAgyPath;
+  }
+  if (!cachedAgyPath && cachedAgyCheckedAt > 0 && Date.now() - cachedAgyCheckedAt < NEGATIVE_CACHE_TTL_MS) {
+    return null;
+  }
+  if (inflightAgyResolve) return inflightAgyResolve;
+
+  inflightAgyResolve = (async () => {
+    try {
+      if (DEFAULT_AGY_PATH) {
+        try {
+          await fs.promises.access(DEFAULT_AGY_PATH, fs.constants.F_OK);
+          cachedAgyPath = DEFAULT_AGY_PATH;
+          cachedAgyCheckedAt = Date.now();
+          return cachedAgyPath;
+        } catch {}
+      }
+
+      try {
+        const { stdout } = await execFileAsync('where.exe', ['agy'], {
+          encoding: 'utf8',
+          timeout: 4000,
+          maxBuffer: 16 * 1024,
+          windowsHide: true
+        });
+        const candidates = String(stdout || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        for (const cand of candidates) {
+          try {
+            await fs.promises.access(cand, fs.constants.F_OK);
+            cachedAgyPath = cand;
+            cachedAgyCheckedAt = Date.now();
+            return cachedAgyPath;
+          } catch {}
+        }
+      } catch {
+        // ignore
+      }
+
+      cachedAgyPath = null;
+      cachedAgyCheckedAt = Date.now();
+      return null;
+    } finally {
+      inflightAgyResolve = null;
+    }
+  })();
+
+  return inflightAgyResolve;
+}
+
+async function listAgyModels() {
+  const defaultModel = readDefaultAgyModel();
+  const agyPath = await resolveAgyPath();
   if (!agyPath) {
-    return Promise.reject(new Error('Local agy.exe not found'));
+    return { available: false, defaultModel, models: [] };
   }
 
-  const args = [
-    '-p',
-    prompt,
+  const now = Date.now();
+  if (cachedModels !== null) {
+    const ttl = cachedModels.length > 0 ? POSITIVE_MODELS_TTL_MS : NEGATIVE_CACHE_TTL_MS;
+    if (now - cachedModelsAt < ttl) {
+      return { available: true, defaultModel, models: cachedModels };
+    }
+  }
+  if (inflightListModels) return inflightListModels;
+
+  inflightListModels = (async () => {
+    const models = [];
+    try {
+      const { stdout } = await execFileAsync(agyPath, ['models'], {
+        encoding: 'utf8',
+        timeout: 15000,
+        maxBuffer: 128 * 1024,
+        windowsHide: true
+      });
+      for (const raw of String(stdout || '').split(/\r?\n/)) {
+        const line = raw.trim();
+        const tab = line.indexOf('\t');
+        if (tab <= 0) continue;
+        const id = line.slice(0, tab).trim();
+        const label = line.slice(tab + 1).trim();
+        if (isSafeModelId(id) && label) {
+          models.push({ id, label });
+        }
+      }
+    } catch {
+      // ignore — negative-cached below
+    } finally {
+      inflightListModels = null;
+    }
+    cachedModels = models;
+    cachedModelsAt = Date.now();
+    return { available: true, defaultModel, models };
+  })();
+
+  return inflightListModels;
+}
+
+async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
+  const agyPath = await resolveAgyPath();
+  if (!agyPath) {
+    throw new Error('Local agy.exe not found');
+  }
+
+  const args = ['-p', prompt];
+  const cleanModel = String(model || '').trim();
+  if (cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel)) {
+    args.push('--model', cleanModel);
+  }
+  args.push(
     '--disable-slash-commands',
     '--output-format',
     'text',
     '--print-timeout',
     `${timeoutSec}s`
-  ];
+  );
 
   return new Promise((resolve, reject) => {
     const child = spawn(agyPath, args, {
@@ -83,17 +222,29 @@ function runAgyPrompt(prompt, timeoutSec = 120) {
 
     let stdout = '';
     let stderr = '';
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
     let settled = false;
 
     const killTimer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      try { child.kill('SIGTERM'); } catch {}
+      killProcessTree(child);
       reject(new Error(`agy timed out after ${timeoutSec + 15}s`));
     }, (timeoutSec + 15) * 1000);
 
-    child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
-    child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+    child.stdout.on('data', (chunk) => {
+      if (stdoutBytes >= MAX_STDOUT_BYTES) return;
+      const str = chunk.toString('utf8');
+      stdoutBytes += chunk.length;
+      stdout += stdoutBytes > MAX_STDOUT_BYTES ? str.slice(0, Math.max(0, MAX_STDOUT_BYTES - (stdoutBytes - chunk.length))) : str;
+    });
+    child.stderr.on('data', (chunk) => {
+      if (stderrBytes >= MAX_STDERR_BYTES) return;
+      const str = chunk.toString('utf8');
+      stderrBytes += chunk.length;
+      stderr += stderrBytes > MAX_STDERR_BYTES ? str.slice(0, Math.max(0, MAX_STDERR_BYTES - (stderrBytes - chunk.length))) : str;
+    });
 
     child.on('error', (err) => {
       if (settled) return;
@@ -182,6 +333,7 @@ function fallbackSummarizeArticle(article) {
     publishedAt: article.publishedAt,
     points: article.points,
     comments: article.comments,
+    imageUrl: article.imageUrl || null,
     category,
     signalScore: article.points && article.points > 250 ? 7 : 5,
     whyItMatters,
@@ -214,7 +366,7 @@ function buildBatchPrompt(articles) {
   return prompt.slice(0, 11800);
 }
 
-async function summarizeArticles(articles, existingCacheNews = [], onProgress = () => {}) {
+async function summarizeArticles(articles, existingCacheNews = [], onProgress = () => {}, model = '') {
   const existingMap = new Map();
   for (const item of existingCacheNews || []) {
     if (item && item.id && item.summarizedBy === 'agy') {
@@ -227,10 +379,12 @@ async function summarizeArticles(articles, existingCacheNews = [], onProgress = 
 
   for (const a of articles) {
     if (existingMap.has(a.id)) {
+      const prev = existingMap.get(a.id);
       reused.push({
-        ...existingMap.get(a.id),
-        points: a.points ?? existingMap.get(a.id).points,
-        comments: a.comments ?? existingMap.get(a.id).comments
+        ...prev,
+        imageUrl: a.imageUrl || prev.imageUrl || null,
+        points: a.points ?? prev.points,
+        comments: a.comments ?? prev.comments
       });
     } else {
       toSummarize.push(a);
@@ -265,7 +419,7 @@ async function summarizeArticles(articles, existingCacheNews = [], onProgress = 
 
     try {
       const prompt = buildBatchPrompt(chunk);
-      const raw = await runAgyPrompt(prompt, 120);
+      const raw = await runAgyPrompt(prompt, 120, model);
       const parsed = extractJSON(raw);
       const map = new Map();
       if (Array.isArray(parsed.summaries)) {
@@ -288,6 +442,7 @@ async function summarizeArticles(articles, existingCacheNews = [], onProgress = 
             publishedAt: a.publishedAt,
             points: a.points,
             comments: a.comments,
+            imageUrl: a.imageUrl || null,
             category: normalizeCategory(s.category),
             signalScore: score,
             whyItMatters: String(s.whyItMatters).trim(),
@@ -323,7 +478,7 @@ async function summarizeArticles(articles, existingCacheNews = [], onProgress = 
   };
 }
 
-async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}) {
+async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}, model = '') {
   onProgress({ phase: 'briefing', message: 'Antigravity drafting Hourly Executive Brief...' });
 
   const topNews = [...(articles || [])]
@@ -370,7 +525,7 @@ async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}) 
   ].filter(Boolean).join('\n');
 
   try {
-    const raw = await runAgyPrompt(prompt.slice(0, 9000), 90);
+    const raw = await runAgyPrompt(prompt.slice(0, 9000), 90, model);
     const parsed = extractJSON(raw);
     if (parsed.headline && Array.isArray(parsed.bullets) && parsed.bullets.length > 0) {
       return {
@@ -399,11 +554,114 @@ async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}) 
   }
 }
 
+function buildScreenSnapshot(cache = {}, screenContext = {}) {
+  const aa = cache?.benchmarks?.artificialAnalysis || {};
+  const aaTop = (aa.top10Intelligence || []).slice(0, 10).map((m) =>
+    `#${String(m.rank).padStart(2, '0')} ${m.shortName} [${m.creator}] IQ=${m.intelligenceIndex} | ${m.outputSpeed ?? 'n/a'} t/s | $${m.blendedPrice ?? 'n/a'}/1M | TTFT=${m.ttft ?? 'n/a'}s | ctx=${m.contextWindow ? Math.round(m.contextWindow / 1000) + 'K' : 'n/a'} | Code=${m.subScores?.frontierCode ?? 'n/a'}% | Term=${m.subScores?.terminalBench ?? 'n/a'}%`
+  );
+  const aaSpeed = (aa.top10Speed || []).slice(0, 3).map((m) =>
+    `#${m.rank} ${m.shortName}: ${m.outputSpeed} t/s (IQ ${m.intelligenceIndex}, $${m.blendedPrice ?? 'n/a'}/1M)`
+  );
+  const aaValue = (aa.top10Value || []).slice(0, 3).map((m) =>
+    `#${m.rank} ${m.shortName}: score ${m.valueScore} (IQ ${m.intelligenceIndex}, $${m.blendedPrice}/1M)`
+  );
+  const lmTop = (cache?.benchmarks?.lmarena?.models || []).slice(0, 8).map((m) =>
+    `#${String(m.rank).padStart(2, '0')} ${m.model} [${m.orgLabel}] ${m.rating} Elo`
+  );
+  const crypto = (cache?.markets?.crypto || []).map((c) =>
+    `${c.symbol} (${c.name}): $${c.price} | 24h=${c.change24h ?? 'n/a'}% | 7d=${c.change7d ?? 'n/a'}%`
+  );
+  const stocks = (cache?.markets?.stocks || []).map((s) =>
+    `${s.symbol} (${s.name}): ${s.currency === 'EUR' ? '€' : '$'}${s.price} | 1d=${s.change1d ?? 'n/a'}% | 5d=${s.change5d ?? 'n/a'}%`
+  );
+  const brief = cache?.hourlyBrief
+    ? `Headline: ${cache.hourlyBrief.headline}\nBullets: ${(cache.hourlyBrief.bullets || []).join(' | ')}\nWatch: ${cache.hourlyBrief.benchmarkTakeaway || ''}`
+    : 'None';
+  const epochDrops = (cache?.benchmarks?.epoch?.recentDrops || []).slice(0, 6).map((d) =>
+    `${d.publicationDate || 'n/a'} | ${d.model} [${d.orgLabel}]${d.openWeights ? ' OPEN' : ''}`
+  );
+  const orDrops = [...(cache?.benchmarks?.openrouter?.models || [])]
+    .sort((a, b) => (b.createdTs || 0) - (a.createdTs || 0))
+    .slice(0, 6)
+    .map((m) =>
+      `${m.createdAt ? m.createdAt.slice(0, 10) : 'n/a'} | ${m.name} [${m.provider}] ctx=${m.contextLength ? Math.round(m.contextLength / 1000) + 'K' : 'n/a'} $${m.blendedPer1M ?? 'n/a'}/1M`
+    );
+  const newsLines = (cache?.news || []).slice(0, 15).map((n, i) =>
+    `[${i + 1}] (${n.signalScore}/10 · ${n.category} · ${n.source}) ${n.title}\n    Impact: ${n.whyItMatters}\n    Facts: ${(n.bullets || []).slice(0, 2).join('; ')}`
+  );
+  const nowPlaying = screenContext?.nowPlaying;
+  const mediaLine = nowPlaying?.title
+    ? `${nowPlaying.platformLabel || 'System Media'} (${nowPlaying.isPlaying ? 'PLAYING' : 'PAUSED'}): "${nowPlaying.title}"${nowPlaying.artist ? ` by ${nowPlaying.artist}` : ''}${nowPlaying.album ? ` [${nowPlaying.album}]` : ''}`
+    : 'Nothing currently playing on system media';
+  const ytRecent = (cache?.mediaFeeds?.videos || []).slice(0, 5).map((v) =>
+    `${v.channel}: ${v.title}`
+  );
+
+  return [
+    `Screen State: ${JSON.stringify(screenContext)}`,
+    `Now Playing (Live Audio/Video):\n${mediaLine}`,
+    ytRecent.length ? `Subscribed YouTube Radar (Latest):\n${ytRecent.join('\n')}` : '',
+    `Artificial Analysis Top 10 (${aa.meta?.indexVersion || 'v5.1'}):\n${aaTop.join('\n') || 'n/a'}`,
+    `AA Top 3 Speed: ${aaSpeed.join(' | ') || 'n/a'}`,
+    `AA Top 3 Value: ${aaValue.join(' | ') || 'n/a'}`,
+    `LMArena Top 8 Elo:\n${lmTop.join('\n') || 'n/a'}`,
+    `Release Ledger — Epoch AI Recent Drops:\n${epochDrops.join('\n') || 'n/a'}`,
+    `Release Ledger — OpenRouter Newest Models:\n${orDrops.join('\n') || 'n/a'}`,
+    `Crypto Markets:\n${crypto.join('\n') || 'n/a'}`,
+    `Stock Markets:\n${stocks.join('\n') || 'n/a'}`,
+    `Hourly Brief:\n${brief}`,
+    `News Dispatches (${(cache?.news || []).length}):\n${newsLines.join('\n') || 'n/a'}`
+  ].filter(Boolean).join('\n\n');
+}
+
+async function askScreenAssistant({ question, history = [], screenContext = {}, cache = {}, model = '' }) {
+  const cleanQuestion = String(question || '').trim();
+  if (!cleanQuestion) {
+    throw new Error('Question cannot be empty');
+  }
+
+  const startedAt = Date.now();
+  const snapshot = buildScreenSnapshot(cache, screenContext);
+  const recentHistory = (history || [])
+    .slice(-6)
+    .map((msg) => `${msg.role === 'assistant' ? 'ASSISTANT' : 'USER'}: ${String(msg.text || '').slice(0, 600)}`)
+    .join('\n');
+
+  const prompt = [
+    'You are SignalDeck Copilot, running 100% locally via Antigravity CLI (agy.exe) on the user\'s desktop.',
+    'Answer the user\'s question clearly, concisely, and accurately using ONLY the live SignalDeck screen snapshot below.',
+    'If a detail is not in the snapshot, say so honestly. Format with crisp Markdown bullets and bold numbers/names.',
+    'Do NOT output JSON — respond naturally as a sharp analyst.',
+    '',
+    '=== LIVE SIGNALDECK SCREEN DATA ===',
+    snapshot.slice(0, 12000),
+    recentHistory ? `\n=== RECENT CHAT ===\n${recentHistory}` : '',
+    '',
+    `=== USER QUESTION ===\n${cleanQuestion.slice(0, 1000)}`
+  ].filter(Boolean).join('\n');
+
+  const raw = await runAgyPrompt(prompt.slice(0, 15500), 120, model);
+  const answer = String(raw || '').trim();
+  if (!answer) {
+    throw new Error('Local Antigravity returned an empty response');
+  }
+  return {
+    answer,
+    model: model && model !== 'default' ? model : readDefaultAgyModel(),
+    answeredAt: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+    engine: 'Local Antigravity (agy)'
+  };
+}
+
 module.exports = {
   DEFAULT_AGY_PATH,
   resolveAgyPath,
+  readDefaultAgyModel,
+  listAgyModels,
   runAgyPrompt,
   extractJSON,
   summarizeArticles,
-  generateHourlyBrief
+  generateHourlyBrief,
+  askScreenAssistant
 };

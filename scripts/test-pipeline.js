@@ -24,7 +24,7 @@ function assertNoNaN(label, value) {
 async function main() {
   const start = Date.now();
   console.log('=== SIGNALDECK v2 E2E PIPELINE TEST ===');
-  console.log('Resolved agy.exe:', resolveAgyPath());
+  console.log('Resolved agy.exe:', await resolveAgyPath());
 
   // 1. Live Benchmarks
   console.log('\n[1/4] Fetching live benchmarks...');

@@ -32,8 +32,24 @@ export default function FloatingNewsWidget() {
 
   useEffect(() => {
     if (paused || articles.length <= 1) return;
-    const t = setInterval(() => setIdx((i) => (i + 1) % articles.length), 9000);
-    return () => clearInterval(t);
+    let t = null;
+    const start = () => {
+      if (t || document.hidden) return;
+      t = setInterval(() => setIdx((i) => (i + 1) % articles.length), 9000);
+    };
+    const stop = () => {
+      if (t) {
+        clearInterval(t);
+        t = null;
+      }
+    };
+    const onVis = () => (document.hidden ? stop() : start());
+    start();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [paused, articles.length]);
 
   const isHot = (current?.signalScore || 0) >= 8;
@@ -87,9 +103,29 @@ export default function FloatingNewsWidget() {
               >
                 {current.category} · {current.source} · {formatRelativeTime(current.publishedAt)}
               </div>
-              <h3 className="line-clamp-2 font-serif text-[15.5px] font-bold leading-[1.2]">
-                {current.title}
-              </h3>
+              <div className="flex items-start gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="line-clamp-3 font-serif text-[14.5px] font-bold leading-[1.2]">
+                    {current.title}
+                  </h3>
+                </div>
+                {current.imageUrl && (
+                  <img
+                    src={current.imageUrl}
+                    alt=""
+                    width={64}
+                    height={48}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="h-[48px] w-[64px] shrink-0 border object-cover"
+                    style={{ borderColor: 'var(--sd-rule-soft)' }}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                )}
+              </div>
               <p
                 className="mt-2 border-l-2 border-[#FF4D1C] pl-2 text-[11.5px] font-medium leading-[1.35]"
                 style={{ color: 'var(--sd-ink)' }}

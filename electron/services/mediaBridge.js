@@ -1,0 +1,406 @@
+/**
+ * SignalDeck Media Bridge — Live Windows SMTC control + app launcher
+ * Uses a single persistent PowerShell/WinRT worker (shell: false) with zero npm deps.
+ */
+
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const { shell } = require('electron');
+
+const BRIDGE_SCRIPT = path.join(__dirname, 'smtc-bridge.ps1');
+
+const PLATFORM_META = {
+  spotify: { id: 'spotify', label: 'Spotify', short: 'SPOTIFY', color: '#1DB954' },
+  ytmusic: { id: 'ytmusic', label: 'YouTube Music', short: 'YT MUSIC', color: '#FF0033' },
+  youtube: { id: 'youtube', label: 'YouTube', short: 'YOUTUBE', color: '#FF4D1C' },
+  media: { id: 'media', label: 'System Media', short: 'MEDIA', color: '#F59E0B' }
+};
+
+function findBraveExe() {
+  const candidates = [
+    'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+    process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
+      : ''
+  ].filter(Boolean);
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+function classifyPlatform(session, windowHints = []) {
+  const appId = String(session.appId || '').toLowerCase();
+  const title = String(session.title || '').toLowerCase();
+  const album = String(session.album || '').toLowerCase();
+
+  if (appId.includes('spotify')) return PLATFORM_META.spotify;
+
+  const isBrowser =
+    appId.includes('brave') ||
+    appId.includes('chrome') ||
+    appId.includes('edge') ||
+    appId.includes('firefox') ||
+    appId.includes('opera') ||
+    appId.includes('vivaldi');
+
+  const hints = (windowHints || []).map((h) => String(h.title || '').toLowerCase());
+  const matchesHint = (needle) => hints.some((h) => h.includes(needle));
+
+  if (appId.includes('youtube music') || appId.includes('ytmusic') || appId.includes('music.youtube')) {
+    return PLATFORM_META.ytmusic;
+  }
+  if (appId.includes('youtube')) {
+    return PLATFORM_META.youtube;
+  }
+
+  if (isBrowser) {
+    // Prefer exact match when browser title contains current track title + platform suffix
+    if (title) {
+      const shortTitle = title.slice(0, Math.min(28, title.length));
+      for (const h of hints) {
+        if (!h.includes(shortTitle)) continue;
+        if (h.includes('youtube music')) return PLATFORM_META.ytmusic;
+        if (h.includes('spotify')) return PLATFORM_META.spotify;
+        if (h.includes('youtube')) return PLATFORM_META.youtube;
+      }
+    }
+    if (matchesHint('youtube music')) return PLATFORM_META.ytmusic;
+    if (matchesHint('open.spotify') || matchesHint(' - spotify')) return PLATFORM_META.spotify;
+    if (matchesHint('- youtube')) return PLATFORM_META.youtube;
+    if (album && title && !title.includes('live -') && !title.includes('|')) {
+      return PLATFORM_META.ytmusic;
+    }
+    const browserTag = appId.includes('brave')
+      ? 'BRAVE'
+      : appId.includes('chrome')
+      ? 'CHROME'
+      : appId.includes('edge')
+      ? 'EDGE'
+      : appId.includes('firefox')
+      ? 'FIREFOX'
+      : 'BROWSER';
+    return { id: 'media', label: `${browserTag} Media`, short: `${browserTag} · MEDIA`, color: '#F59E0B' };
+  }
+
+  return PLATFORM_META.media;
+}
+
+class MediaBridge {
+  constructor({ onUpdate } = {}) {
+    this.onUpdate = onUpdate || (() => {});
+    this.proc = null;
+    this.stdoutBuf = '';
+    this.stopping = false;
+    this.restartTimer = null;
+    this.selectedSessionId = null;
+    this.lastEmitDigest = '';
+    this.lastEmitAt = 0;
+    this.lastEmittedPos = -1;
+    this.thumbCache = new Map();
+    this.pollingPaused = false;
+    this.exitHandler = () => this.killNow();
+    process.once('exit', this.exitHandler);
+    this.state = {
+      available: process.platform === 'win32',
+      connected: false,
+      activeSession: null,
+      sessions: [],
+      selectedSessionId: null,
+      updatedAt: null
+    };
+  }
+
+  getState() {
+    return this.state;
+  }
+
+  start() {
+    if (process.platform !== 'win32' || this.proc || this.stopping) return;
+    if (!fs.existsSync(BRIDGE_SCRIPT)) {
+      this.state = { ...this.state, available: false, connected: false };
+      return;
+    }
+
+    try {
+      this.proc = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', BRIDGE_SCRIPT],
+        {
+          shell: false,
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'pipe']
+        }
+      );
+    } catch (err) {
+      console.warn('[mediaBridge] Failed to spawn PowerShell SMTC worker:', err.message);
+      this.proc = null;
+      return;
+    }
+
+    this.stdoutBuf = '';
+    this.proc.stdout.setEncoding('utf8');
+    this.proc.stdout.on('data', (chunk) => {
+      this.stdoutBuf += chunk;
+      let nlIdx;
+      while ((nlIdx = this.stdoutBuf.indexOf('\n')) >= 0) {
+        const line = this.stdoutBuf.slice(0, nlIdx).trim();
+        this.stdoutBuf = this.stdoutBuf.slice(nlIdx + 1);
+        if (line) this.handleLine(line);
+      }
+    });
+
+    this.proc.stderr.on('data', () => {
+      // Keep stderr drained so pipe never blocks
+    });
+
+    this.proc.on('close', () => {
+      this.proc = null;
+      if (!this.stopping) {
+        this.state = { ...this.state, connected: false };
+        this.restartTimer = setTimeout(() => {
+          this.restartTimer = null;
+          this.start();
+        }, 4000);
+      }
+    });
+
+    this.proc.on('error', (err) => {
+      console.warn('[mediaBridge] Worker error:', err.message);
+      this.proc = null;
+    });
+  }
+
+  handleLine(line) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (msg.type === 'error') {
+      this.state = { ...this.state, connected: false, error: msg.message };
+      this.onUpdate(this.state);
+      return;
+    }
+    if (msg.type !== 'state') return;
+
+    const rawSessions = Array.isArray(msg.sessions) ? msg.sessions : [];
+    const hints = Array.isArray(msg.windowHints) ? msg.windowHints : [];
+
+    const sessions = rawSessions.map((s) => {
+      const platform = classifyPlatform(s, hints);
+      const tKey = s.thumbnailKey || '';
+      if (tKey && s.thumbnailDataUrl) {
+        if (this.thumbCache.has(tKey)) this.thumbCache.delete(tKey);
+        else if (this.thumbCache.size >= 8) {
+          const oldest = this.thumbCache.keys().next().value;
+          if (oldest !== undefined) this.thumbCache.delete(oldest);
+        }
+        this.thumbCache.set(tKey, s.thumbnailDataUrl);
+      }
+      const cachedThumb = s.thumbnailDataUrl || (tKey ? this.thumbCache.get(tKey) || null : null);
+      return {
+        id: s.id,
+        appId: s.appId,
+        isCurrent: Boolean(s.isCurrent),
+        platform: platform.id,
+        platformLabel: platform.label,
+        platformShort: platform.short,
+        platformColor: platform.color,
+        status: s.status || 'Closed',
+        isPlaying: s.status === 'Playing',
+        title: s.title || '',
+        artist: s.artist || '',
+        album: s.album || '',
+        positionSec: Number(s.positionSec) || 0,
+        durationSec: Number(s.durationSec) || 0,
+        canPlayPause: Boolean(s.canPlayPause),
+        canNext: Boolean(s.canNext),
+        canPrev: Boolean(s.canPrev),
+        canSeek: Boolean(s.canSeek),
+        thumbnailKey: tKey,
+        thumbnailDataUrl: cachedThumb
+      };
+    });
+
+    // Pick active session: explicit selection > Playing session > SMTC current > first with title
+    let active = null;
+    if (this.selectedSessionId) {
+      active = sessions.find((s) => s.id === this.selectedSessionId) || null;
+    }
+    if (!active) {
+      active =
+        sessions.find((s) => s.isPlaying) ||
+        sessions.find((s) => s.isCurrent && s.title) ||
+        sessions.find((s) => s.title) ||
+        sessions[0] ||
+        null;
+    }
+
+    const updatedAt = new Date().toISOString();
+    this.state = {
+      available: true,
+      connected: true,
+      activeSession: active,
+      sessions,
+      selectedSessionId: this.selectedSessionId,
+      updatedAt
+    };
+
+    // Emit immediately on track/status/session/artwork change; throttle pure position ticks
+    // (renderers already interpolate 1s locally while playing)
+    const now = Date.now();
+    const pos = Math.round(active?.positionSec || 0);
+    const structDigest = JSON.stringify({
+      sid: active?.id,
+      st: active?.status,
+      t: active?.title,
+      a: active?.artist,
+      d: Math.round(active?.durationSec || 0),
+      tk: active?.thumbnailKey,
+      cnt: sessions.length,
+      sel: this.selectedSessionId
+    });
+    const structChanged = structDigest !== this.lastEmitDigest;
+    const expectedPos = active?.isPlaying ? this.lastEmittedPos + (now - this.lastEmitAt) / 1000 : this.lastEmittedPos;
+    const jumped = this.lastEmittedPos < 0 || Math.abs(pos - expectedPos) > 3;
+    const heartbeatDue = Boolean(active?.isPlaying) && now - this.lastEmitAt >= 5000;
+
+    if (structChanged || jumped || heartbeatDue) {
+      this.lastEmitDigest = structDigest;
+      this.lastEmitAt = now;
+      this.lastEmittedPos = pos;
+      // Omit duplicate multi-KB/MB base64 thumbnails on pure position heartbeats
+      if (!structChanged && active?.thumbnailDataUrl) {
+        this.onUpdate({
+          ...this.state,
+          activeSession: { ...active, thumbnailDataUrl: undefined },
+          sessions: sessions.map((s) => ({ ...s, thumbnailDataUrl: undefined })),
+          positionOnly: true
+        });
+      } else {
+        this.onUpdate(this.state);
+      }
+    }
+  }
+
+  selectSession(sessionId) {
+    this.selectedSessionId = sessionId || null;
+    this.sendCommand({ cmd: 'poll' });
+    // Re-evaluate immediately from current sessions
+    const sessions = this.state.sessions || [];
+    const nextActive = sessionId
+      ? sessions.find((s) => s.id === sessionId) || this.state.activeSession
+      : sessions.find((s) => s.isPlaying) || sessions.find((s) => s.title) || sessions[0] || null;
+    this.state = {
+      ...this.state,
+      selectedSessionId: this.selectedSessionId,
+      activeSession: nextActive
+    };
+    this.lastEmitDigest = '';
+    this.onUpdate(this.state);
+    return this.state;
+  }
+
+  sendCommand(obj) {
+    if (!this.proc || !this.proc.stdin || this.proc.stdin.destroyed) return false;
+    try {
+      this.proc.stdin.write(`${JSON.stringify(obj)}\n`, 'utf8');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  control(action, value) {
+    const allowed = new Set(['playPause', 'play', 'pause', 'next', 'prev', 'stop', 'seek']);
+    if (!allowed.has(action)) return false;
+    const sessionId = this.selectedSessionId || this.state.activeSession?.id || '';
+    const payload = { cmd: action, sessionId };
+    if (action === 'seek') {
+      const num = Number(value);
+      if (!Number.isFinite(num) || num < 0) return false;
+      payload.seconds = num;
+    }
+    return this.sendCommand(payload);
+  }
+
+  launchApp(platform, rawUrl, mode = 'app') {
+    const urlMap = {
+      spotify: rawUrl && /^(https?:|spotify:)/i.test(rawUrl) ? rawUrl : 'spotify:',
+      ytmusic:
+        rawUrl && /^https?:\/\/(music\.youtube\.com|www\.youtube\.com)/i.test(rawUrl)
+          ? rawUrl
+          : 'https://music.youtube.com/',
+      youtube:
+        rawUrl && /^https?:\/\/(www\.youtube\.com|youtu\.be|music\.youtube\.com)/i.test(rawUrl)
+          ? rawUrl
+          : 'https://www.youtube.com/'
+    };
+    const targetUrl = urlMap[platform] || (rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : null);
+    if (!targetUrl) return false;
+
+    if (targetUrl.startsWith('spotify:')) {
+      shell.openExternal(targetUrl).catch(() => {});
+      return true;
+    }
+
+    if (mode === 'app') {
+      const braveExe = findBraveExe();
+      if (braveExe) {
+        try {
+          const child = spawn(braveExe, [`--app=${targetUrl}`], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: false
+          });
+          child.unref();
+          return true;
+        } catch {
+          // fallback below
+        }
+      }
+    }
+
+    shell.openExternal(targetUrl).catch(() => {});
+    return true;
+  }
+
+  setPollingPaused(paused) {
+    const next = Boolean(paused);
+    if (this.pollingPaused === next) return;
+    this.pollingPaused = next;
+    this.sendCommand({ cmd: next ? 'pausePoll' : 'resumePoll' });
+  }
+
+  killNow() {
+    if (this.proc) {
+      try { this.proc.kill(); } catch {}
+      this.proc = null;
+    }
+  }
+
+  stop() {
+    this.stopping = true;
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    const p = this.proc;
+    this.proc = null;
+    if (p) {
+      try {
+        if (p.stdin && !p.stdin.destroyed) {
+          p.stdin.write('{"cmd":"quit"}\n', 'utf8');
+        }
+      } catch {}
+      const timer = setTimeout(() => {
+        try {
+          if (!p.killed) p.kill();
+        } catch {}
+      }, 300);
+      if (timer.unref) timer.unref();
+    }
+  }
+}
+
+module.exports = { MediaBridge, PLATFORM_META, findBraveExe };

@@ -7,11 +7,13 @@ const { fetchAllBenchmarks } = require('./benchmarksFetcher');
 const { fetchAllMarkets } = require('./marketsFetcher');
 const { fetchNews } = require('./newsFetcher');
 const { summarizeArticles, generateHourlyBrief } = require('./antigravitySummarizer');
+const { DEFAULT_YOUTUBE_CHANNELS, fetchYouTubeChannelFeeds } = require('./mediaCatalog');
 
 class RefreshScheduler {
-  constructor({ onProgress, onComplete, onStateChange } = {}) {
+  constructor({ onProgress, onComplete, onMarketsUpdate, onStateChange } = {}) {
     this.onProgress = onProgress || (() => {});
     this.onComplete = onComplete || (() => {});
+    this.onMarketsUpdate = onMarketsUpdate || (() => {});
     this.onStateChange = onStateChange || (() => {});
     this.timer = null;
     this.running = false;
@@ -105,12 +107,31 @@ class RefreshScheduler {
     try {
       this.emitProgress({ phase: 'starting', message: `Refreshing intelligence (${reason})...`, current: 0, total: 0 });
 
-      // 1. Fetch benchmarks, markets & news feeds in parallel
-      const [benchRes, marketsRes, newsRes] = await Promise.all([
+      // 1. Fetch benchmarks, markets, news & YouTube RSS feeds in parallel
+      const customCh = Array.isArray(loadConfig()?.media?.customYoutubeChannels)
+        ? loadConfig().media.customYoutubeChannels
+        : [];
+      const allCh = [...DEFAULT_YOUTUBE_CHANNELS];
+      for (const c of customCh) {
+        if (c?.id && !allCh.some((x) => x.id === c.id)) allCh.push(c);
+      }
+
+      const skipScrapeIds = new Set(
+        (cache.news || [])
+          .filter((item) => item && item.id && item.summarizedBy === 'agy')
+          .map((item) => item.id)
+      );
+
+      const [benchRes, marketsRes, newsRes, mediaFeedsRes] = await Promise.all([
         fetchAllBenchmarks((p) => this.emitProgress(p)),
         fetchAllMarkets((p) => this.emitProgress(p)),
-        fetchNews({ limit: 15 }, (p) => this.emitProgress(p))
+        fetchNews({ limit: 15, skipScrapeIds }, (p) => this.emitProgress(p)),
+        fetchYouTubeChannelFeeds(allCh).catch(() => null)
       ]);
+
+      if (mediaFeedsRes?.videos?.length) {
+        cache.mediaFeeds = mediaFeedsRes;
+      }
 
       if (benchRes.errors?.length) errors.push(...benchRes.errors);
       if (marketsRes.errors?.length) errors.push(...marketsRes.errors);
@@ -161,11 +182,13 @@ class RefreshScheduler {
         errors: []
       };
 
+      const aiModel = loadConfig().aiModel || '';
       if (newsRes.articles.length > 0) {
         summaryResult = await summarizeArticles(
           newsRes.articles,
           cache.news || [],
-          (p) => this.emitProgress(p)
+          (p) => this.emitProgress(p),
+          aiModel
         );
         if (summaryResult.errors?.length) errors.push(...summaryResult.errors);
         cache.news = summaryResult.articles;
@@ -182,7 +205,8 @@ class RefreshScheduler {
         cache.hourlyBrief = await generateHourlyBrief(
           cache.news,
           cache.benchmarks,
-          (p) => this.emitProgress(p)
+          (p) => this.emitProgress(p),
+          aiModel
         );
         cache.lastBriefUpdated = new Date().toISOString();
       }
@@ -243,7 +267,7 @@ class RefreshScheduler {
       fetchedAt: res.fetchedAt || new Date().toISOString()
     };
     saveCache(cache);
-    this.onComplete(cache, { reason: 'markets-ping', errors: res.errors || [] });
+    this.onMarketsUpdate(cache.markets, { reason: 'markets-ping', errors: res.errors || [] });
     return cache.markets;
   }
 }

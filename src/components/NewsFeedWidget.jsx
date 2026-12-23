@@ -4,18 +4,76 @@ import {
   EyeOff,
   ArrowUpRight,
   Search,
-  RotateCcw
+  RotateCcw,
+  MessageSquare
 } from 'lucide-react';
+import { getDomainFavicon } from '../lib/logos';
 import { formatRelativeTime, openExternal } from '../lib/format';
+
+function NewsThumbnail({ imageUrl, source, url, category }) {
+  const [failed, setFailed] = useState(false);
+  const favicon = getDomainFavicon(url, 64);
+  const showImg = Boolean(imageUrl && !failed);
+
+  return (
+    <div
+      className="relative h-[74px] w-[98px] shrink-0 overflow-hidden border sm:h-[82px] sm:w-[116px]"
+      style={{
+        borderColor: 'var(--sd-rule-soft)',
+        backgroundColor: 'var(--sd-surface-alt)'
+      }}
+    >
+      {showImg ? (
+        <img
+          src={imageUrl}
+          alt={source}
+          width={116}
+          height={82}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-1.5 text-center">
+          <div className="absolute inset-x-0 top-0 h-[2px] bg-[#FF4D1C]/70" />
+          {favicon && (
+            <img
+              src={favicon}
+              alt=""
+              width={20}
+              height={20}
+              loading="lazy"
+              decoding="async"
+              className="h-5 w-5 rounded-[2px] object-contain"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+          )}
+          <span
+            className="line-clamp-2 font-mono text-[7.5px] font-bold uppercase leading-tight tracking-[0.08em]"
+            style={{ color: 'var(--sd-ink-muted)' }}
+          >
+            {category || source}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const CATEGORIES = ['ALL', 'AI Models', 'DevTools', 'Hardware', 'Open Source', 'Industry', 'Research'];
 
-export default function NewsFeedWidget({
+const NewsFeedWidget = React.memo(function NewsFeedWidget({
   articles = [],
   bookmarkedIds = [],
   dismissedIds = [],
   onBookmark,
-  onDismiss
+  onDismiss,
+  onClearDismissed,
+  onAskAboutArticle
 }) {
   const [filter, setFilter] = useState('ALL');
   const [category, setCategory] = useState('ALL');
@@ -42,8 +100,14 @@ export default function NewsFeedWidget({
     });
   }, [articles, filter, category, query, bmSet, disSet]);
 
-  const mustCount = articles.filter((a) => !disSet.has(a.id) && (a.signalScore || 0) >= 8).length;
-  const hiddenCount = articles.filter((a) => disSet.has(a.id)).length;
+  const mustCount = useMemo(
+    () => articles.filter((a) => !disSet.has(a.id) && (a.signalScore || 0) >= 8).length,
+    [articles, disSet]
+  );
+  const hiddenCount = useMemo(
+    () => articles.filter((a) => disSet.has(a.id)).length,
+    [articles, disSet]
+  );
 
   return (
     <section className="flex flex-col">
@@ -102,7 +166,7 @@ export default function NewsFeedWidget({
           />
           {hiddenCount > 0 && (
             <button
-              onClick={() => dismissedIds.forEach((id) => onDismiss?.(id, false))}
+              onClick={() => (onClearDismissed ? onClearDismissed() : dismissedIds.forEach((id) => onDismiss?.(id, false)))}
               className="flex shrink-0 items-center gap-1 font-mono text-[9px] uppercase text-[#FF4D1C] hover:underline"
               title="Restore dismissed articles"
             >
@@ -146,7 +210,7 @@ export default function NewsFeedWidget({
             return (
               <article
                 key={a.id}
-                className="group py-4 first:pt-1"
+                className={`${idx >= 2 ? 'cv-news-item ' : ''}group py-4 first:pt-1`}
                 style={{ borderColor: 'var(--sd-rule-soft)' }}
               >
                 {/* Metadata Rail */}
@@ -160,7 +224,19 @@ export default function NewsFeedWidget({
                       {a.category}
                     </span>
                     <span className="opacity-35">·</span>
-                    <span style={{ color: 'var(--sd-ink-muted)' }}>
+                    <span className="inline-flex items-center gap-1" style={{ color: 'var(--sd-ink-muted)' }}>
+                      {getDomainFavicon(a.url, 32) && (
+                        <img
+                          src={getDomainFavicon(a.url, 32)}
+                          alt=""
+                          width={12}
+                          height={12}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-3 w-3 rounded-[2px] object-contain"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      )}
                       {a.source} · {formatRelativeTime(a.publishedAt)}
                     </span>
                   </div>
@@ -173,26 +249,38 @@ export default function NewsFeedWidget({
                   </span>
                 </div>
 
-                {/* Editorial Serif Headline */}
-                <h3 className="font-serif text-[18px] font-semibold leading-[1.2] tracking-[-0.015em]">
-                  {a.title}
-                </h3>
+                {/* Headline + Impact alongside framed Editorial Thumbnail */}
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    {/* Editorial Serif Headline */}
+                    <h3 className="font-serif text-[17.5px] font-semibold leading-[1.2] tracking-[-0.015em]">
+                      {a.title}
+                    </h3>
 
-                {/* Why It Matters Left-Rule Callout */}
-                {a.whyItMatters && (
-                  <p
-                    className="mt-2 border-l-2 pl-2.5 text-[12.5px] font-medium leading-[1.42]"
-                    style={{
-                      borderColor: isHot ? '#FF4D1C' : 'var(--sd-rule)',
-                      color: 'var(--sd-ink)'
-                    }}
-                  >
-                    <span className="mr-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[#FF4D1C]">
-                      Impact:
-                    </span>
-                    {a.whyItMatters}
-                  </p>
-                )}
+                    {/* Why It Matters Left-Rule Callout */}
+                    {a.whyItMatters && (
+                      <p
+                        className="mt-2 border-l-2 pl-2.5 text-[12px] font-medium leading-[1.4]"
+                        style={{
+                          borderColor: isHot ? '#FF4D1C' : 'var(--sd-rule)',
+                          color: 'var(--sd-ink)'
+                        }}
+                      >
+                        <span className="mr-1.5 font-mono text-[8.5px] font-bold uppercase tracking-[0.1em] text-[#FF4D1C]">
+                          Impact:
+                        </span>
+                        {a.whyItMatters}
+                      </p>
+                    )}
+                  </div>
+
+                  <NewsThumbnail
+                    imageUrl={a.imageUrl}
+                    source={a.source}
+                    url={a.url}
+                    category={a.category}
+                  />
+                </div>
 
                 {/* Concise Fact-Dense Bullets */}
                 {Array.isArray(a.bullets) && a.bullets.length > 0 && (
@@ -218,6 +306,17 @@ export default function NewsFeedWidget({
                     {a.summarizedBy === 'agy' ? '● ANTIGRAVITY SUMMARY' : '○ EXCERPT SUMMARY'}
                   </span>
                   <div className="flex items-center gap-2">
+                    {onAskAboutArticle && (
+                      <button
+                        onClick={() => onAskAboutArticle(a)}
+                        className="flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase tracking-[0.08em] text-[#059669] opacity-85 transition hover:border-[#10B981] hover:opacity-100"
+                        style={{ borderColor: 'var(--sd-rule-soft)' }}
+                        title="Ask local Antigravity about this story"
+                      >
+                        <MessageSquare className="h-2.5 w-2.5" />
+                        ASK AGY
+                      </button>
+                    )}
                     <button
                       onClick={() => onBookmark?.(a.id)}
                       className={`p-1 transition hover:opacity-100 ${
@@ -253,4 +352,6 @@ export default function NewsFeedWidget({
       )}
     </section>
   );
-}
+});
+
+export default NewsFeedWidget;

@@ -43,12 +43,12 @@ export default {
       },
       keyframes: {
         ticker: {
-          '0%': { transform: 'translateX(0)' },
-          '100%': { transform: 'translateX(-50%)' }
+          '0%': { transform: 'translate3d(0, 0, 0)' },
+          '100%': { transform: 'translate3d(-50%, 0, 0)' }
         },
         fadeIn: {
-          '0%': { opacity: '0', transform: 'translateY(3px)' },
-          '100%': { opacity: '1', transform: 'translateY(0)' }
+          '0%': { opacity: '0', transform: 'translate3d(0, 3px, 0)' },
+          '100%': { opacity: '1', transform: 'translate3d(0, 0, 0)' }
         },
         ledBlink: {
           '0%, 100%': { opacity: '1' },
