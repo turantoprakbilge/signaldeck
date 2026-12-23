@@ -70,6 +70,158 @@ const EXT_TO_MIME = {
 let activeChatChild = null;
 let chatCancelled = false;
 
+// Persistent warm stream-json worker (Node.js pipes are BOM-free)
+let chatWorker = null; // { child, stdoutBuf, waitInit, initDone, initError, convId, model, webEnabled, mediaDir, turnCount, busy, onLine }
+
+function formatToolPhase(toolName) {
+  const t = String(toolName || '').toLowerCase();
+  if (!t) return 'Running tool...';
+  if (t.includes('search_web') || t.includes('firecrawl_search')) return 'Searching the web...';
+  if (t.includes('firecrawl_scrape') || t.includes('read_url')) return 'Reading web page...';
+  if (t.includes('read_file') || t.includes('view_file')) return 'Reading file...';
+  if (t.includes('write_file') || t.includes('edit_file')) return 'Writing file...';
+  if (t.includes('invoke_subagent') || t.includes('image')) return 'Generating / delegating...';
+  if (t.includes('run_command')) return 'Running command...';
+  return `Running ${toolName}...`;
+}
+
+function killChatWorker() {
+  if (!chatWorker) return;
+  const w = chatWorker;
+  chatWorker = null;
+  if (w.child) {
+    killProcessTree(w.child);
+  }
+  w.onLine = null;
+  w.resolveInit?.();
+}
+
+function isChatWorkerAlive(w) {
+  return Boolean(w && w.child && !w.child.killed && w.child.exitCode === null);
+}
+
+function needsWorkerRestart({ model, webEnabled, conversationId, mediaDir }) {
+  if (!isChatWorkerAlive(chatWorker)) return true;
+  if (String(chatWorker.model || '') !== String(model || '')) return true;
+  if (Boolean(chatWorker.webEnabled) !== Boolean(webEnabled)) return true;
+  if (String(chatWorker.mediaDir || '') !== String(mediaDir || '')) return true;
+  if (!conversationId) return chatWorker.turnCount > 0;
+  return String(chatWorker.convId || '') !== String(conversationId);
+}
+
+function startChatWorker({ agyPath, model, webEnabled, conversationId, mediaDir }) {
+  killChatWorker();
+  const args = [];
+  const cleanModel = String(model || '').trim();
+  if (cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel)) {
+    args.push('--model', cleanModel);
+  }
+  if (webEnabled !== false) {
+    args.push('--mode', 'auto');
+  }
+  args.push(
+    '--input-format', 'stream-json',
+    '--output-format', 'stream-json',
+    '--disable-slash-commands',
+    '--add-dir', mediaDir
+  );
+  if (conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId))) {
+    args.push('--conversation', String(conversationId));
+  }
+
+  const child = spawn(agyPath, args, {
+    shell: false,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+
+  const w = {
+    child,
+    stdoutBuf: '',
+    initDone: false,
+    initError: null,
+    convId: conversationId || '',
+    model: cleanModel && cleanModel !== 'default' ? cleanModel : '',
+    webEnabled: webEnabled !== false,
+    mediaDir,
+    turnCount: 0,
+    busy: false,
+    pendingLines: [],
+    onLine: null,
+    waitInit: null,
+    resolveInit: null
+  };
+  w.waitInit = new Promise((resolve) => { w.resolveInit = resolve; });
+
+  const handleLine = (line) => {
+    const trimmed = String(line || '').trim();
+    if (!trimmed) return;
+    if (!w.initDone) {
+      try {
+        const obj = JSON.parse(trimmed);
+        if (obj.event === 'init') {
+          if (obj.conversation_id) w.convId = obj.conversation_id;
+          w.initDone = true;
+          w.resolveInit?.();
+          return;
+        }
+      } catch {}
+    }
+    if (w.onLine) w.onLine(trimmed);
+    else w.pendingLines.push(trimmed);
+  };
+
+  child.stdout.on('data', (chunk) => {
+    w.stdoutBuf += chunk.toString('utf8');
+    let nl;
+    while ((nl = w.stdoutBuf.indexOf('\n')) >= 0) {
+      const line = w.stdoutBuf.slice(0, nl);
+      w.stdoutBuf = w.stdoutBuf.slice(nl + 1);
+      handleLine(line);
+    }
+  });
+  child.stderr.on('data', () => {});
+  child.on('error', (err) => {
+    w.initError = err.message;
+    w.initDone = true;
+    w.resolveInit?.();
+    if (w.onLine) w.onLine(null, err);
+    if (chatWorker === w) chatWorker = null;
+  });
+  child.on('close', () => {
+    if (!w.initDone) {
+      w.initError = 'agy.exe exited before initializing.';
+      w.initDone = true;
+      w.resolveInit?.();
+    }
+    if (w.onLine) w.onLine(null);
+    if (chatWorker === w) chatWorker = null;
+  });
+
+  chatWorker = w;
+  return w;
+}
+
+async function warmChatWorker({ model = '', webEnabled = true, conversationId = '' } = {}) {
+  const agyPath = await resolveAgyPath();
+  if (!agyPath) return { ok: false, message: 'agy.exe not found' };
+  const cleanModel = String(model || '').trim();
+  const normModel = cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel) ? cleanModel : '';
+  const normConv = conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId)) ? String(conversationId) : '';
+  const mediaDir = ensureChatMediaDir();
+  if (chatWorker?.busy) return { ok: true, status: 'busy' };
+  if (!needsWorkerRestart({ model: normModel, webEnabled: webEnabled !== false, conversationId: normConv, mediaDir })) {
+    return { ok: true, status: chatWorker.initDone ? 'warm' : 'warming', conversationId: chatWorker.convId };
+  }
+  startChatWorker({ agyPath, model: normModel, webEnabled: webEnabled !== false, conversationId: normConv, mediaDir });
+  return { ok: true, status: 'warming' };
+}
+
+function shutdownChatWorker() {
+  cancelActiveChat();
+  killChatWorker();
+}
+
 function ensureChatMediaDir() {
   if (!fs.existsSync(CHAT_MEDIA_DIR)) {
     fs.mkdirSync(CHAT_MEDIA_DIR, { recursive: true });
@@ -241,13 +393,19 @@ function harvestMediaAndSources(text) {
 }
 
 function cancelActiveChat() {
+  let cancelled = false;
+  if (chatWorker?.busy) {
+    chatCancelled = true;
+    killChatWorker();
+    cancelled = true;
+  }
   if (activeChatChild) {
     chatCancelled = true;
     killProcessTree(activeChatChild);
     activeChatChild = null;
-    return true;
+    cancelled = true;
   }
-  return false;
+  return cancelled;
 }
 
 const DEFAULT_AGY_PATH = process.env.LOCALAPPDATA
@@ -945,6 +1103,129 @@ async function runAgyChat({ prompt, model = '', conversationId = '', webEnabled 
   });
 }
 
+async function runWarmChatTurn({ promptBuilder, model = '', conversationId = '', webEnabled = true, timeoutSec = 180, onEvent = null }) {
+  const agyPath = await resolveAgyPath();
+  if (!agyPath) {
+    throw new Error('Local agy.exe not found');
+  }
+  const mediaDir = ensureChatMediaDir();
+  const cleanModel = String(model || '').trim();
+  const normModel = cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel) ? cleanModel : '';
+  const normConv = conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId)) ? String(conversationId) : '';
+  const web = webEnabled !== false;
+
+  if (chatWorker?.busy) {
+    throw new Error('Antigravity is already answering a request. Click Stop first.');
+  }
+
+  chatCancelled = false;
+  let w = chatWorker;
+  if (needsWorkerRestart({ model: normModel, webEnabled: web, conversationId: normConv, mediaDir })) {
+    onEvent?.({ event: 'status', phase: 'Starting local engine...' });
+    w = startChatWorker({ agyPath, model: normModel, webEnabled: web, conversationId: normConv, mediaDir });
+  }
+  const wasWarm = Boolean(w.initDone);
+  w.busy = true;
+  const startedAt = Date.now();
+  let firstTokenMs = null;
+
+  try {
+    if (!w.initDone) {
+      onEvent?.({ event: 'status', phase: 'Warming Antigravity engine...' });
+      await Promise.race([
+        w.waitInit,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out initializing local agy.exe worker.')), 20000))
+      ]);
+      if (w.initError) throw new Error(w.initError);
+      if (chatCancelled || !isChatWorkerAlive(w)) throw new Error('Request cancelled.');
+    }
+
+    const isWarmFollowUp = w.turnCount > 0 && Boolean(w.convId);
+    const prompt = promptBuilder({ isWarmFollowUp, conversationId: w.convId });
+    const msg = JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } }) + '\n';
+
+    let textBuf = '';
+    let returnedConv = w.convId || normConv;
+    let finalResponse = null;
+
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        w.onLine = null;
+        fn(val);
+      };
+
+      const timer = setTimeout(() => {
+        killChatWorker();
+        done(reject, new Error(`Antigravity timed out after ${timeoutSec}s`));
+      }, timeoutSec * 1000);
+
+      const processLine = (line, err) => {
+        if (err) return done(reject, err);
+        if (line === null) {
+          if (chatCancelled) return done(reject, new Error('Request cancelled.'));
+          return done(reject, new Error('Local agy.exe worker stopped unexpectedly.'));
+        }
+        let obj;
+        try { obj = JSON.parse(line); } catch { return; }
+        if (obj.event === 'step_update' && obj.step_update) {
+          const su = obj.step_update;
+          if (su.conversation_id) returnedConv = su.conversation_id;
+          if (su.step_type === 'tool' && su.state === 'ACTIVE') {
+            onEvent?.({ event: 'status', phase: formatToolPhase(su.tool_name), tool: su.tool_name, conversationId: returnedConv });
+          } else if (su.step_type === 'agent_response' && su.text_delta) {
+            if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
+            textBuf += su.text_delta;
+            onEvent?.({ event: 'delta', text: su.text_delta });
+          }
+        } else if (obj.event === 'result' && obj.result) {
+          const r = obj.result;
+          if (r.conversation_id) returnedConv = r.conversation_id;
+          if (String(r.status || '').toUpperCase() === 'ERROR' || r.error) {
+            return done(reject, new Error(r.error || 'Local Antigravity returned an error.'));
+          }
+          finalResponse = r.response || '';
+          return done(resolve);
+        }
+      };
+
+      w.onLine = processLine;
+      while (w.pendingLines.length && !settled) {
+        processLine(w.pendingLines.shift());
+      }
+      if (!settled) {
+        try {
+          w.child.stdin.write(msg, 'utf8');
+        } catch (writeErr) {
+          return done(reject, writeErr);
+        }
+        onEvent?.({ event: 'status', phase: 'Thinking...', conversationId: returnedConv });
+      }
+    });
+
+    if (chatWorker === w) {
+      w.convId = returnedConv;
+      w.turnCount += 1;
+    }
+
+    return {
+      response: (finalResponse && finalResponse.trim()) ? finalResponse : textBuf,
+      conversation_id: returnedConv,
+      durationMs: Date.now() - startedAt,
+      firstTokenMs,
+      warm: wasWarm
+    };
+  } catch (err) {
+    if (chatWorker === w) killChatWorker();
+    throw err;
+  } finally {
+    w.busy = false;
+  }
+}
+
 async function askScreenAssistant({
   question,
   history = [],
@@ -953,7 +1234,8 @@ async function askScreenAssistant({
   model = '',
   conversationId = '',
   attachments = [],
-  webEnabled = true
+  webEnabled = true,
+  onEvent = null
 }) {
   const cleanQuestion = String(question || '').trim();
   const validAttachments = Array.isArray(attachments)
@@ -963,7 +1245,6 @@ async function askScreenAssistant({
     throw new Error('Question or attachment required');
   }
 
-  const startedAt = Date.now();
   const mediaDir = ensureChatMediaDir();
   const snapshot = buildScreenSnapshot(cache, screenContext);
   const attachLines = validAttachments.map((a) => {
@@ -973,43 +1254,43 @@ async function askScreenAssistant({
   const recentHistory = !conversationId
     ? (history || [])
         .slice(-6)
-        .map((msg) => `${msg.role === 'assistant' ? 'ASSISTANT' : 'USER'}: ${String(msg.text || '').slice(0, 600)}`)
+        .map((msg) => `${msg.role === 'assistant' ? 'ASSISTANT' : 'USER'}: ${String(msg.text || '').slice(0, 500)}`)
         .join('\n')
     : '';
 
-  const toolGuidance = webEnabled !== false
-    ? [
-        'You have the FULL local Antigravity Desktop toolset enabled:',
-        '- Live internet search (`search_web`) — use it freely for current prices, releases, news, benchmarks, docs, fact-checking, or anything beyond the on-screen snapshot.',
-        '- All configured MCP servers & plugins (e.g., `firecrawl`, `levels-fyi`, `gmail`, `gdrive`, `playwright-brave-ext`, `local-ai`, `gemini-api`).',
-        '- Multimodal file reading (`read_file` works on images, PDFs, spreadsheets, docs, audio, video, and logs).',
-        `- File creation (\`write_file\`) and image generation (\`invoke_subagent\` with \`TypeName: "image-generator"\`). Save or copy any generated/exported image into \`${mediaDir}\` and embed it with Markdown: \`![description](sdmedia://media/<filename>)\`.`,
-        '- When citing web sources, always include clickable Markdown links `[Source Title](https://...)`.'
-      ].join('\n')
-    : 'Snapshot-only mode is toggled ON: answer concisely from the SignalDeck live screen snapshot and any attached files.';
+  const promptBuilder = ({ isWarmFollowUp }) => {
+    if (isWarmFollowUp) {
+      return [
+        `[Live SignalDeck snapshot — use only if relevant:]\n${snapshot.slice(0, 2200)}`,
+        attachLines.length ? `[Attached files — call read_file if needed:]\n${attachLines.join('\n')}` : '',
+        '',
+        (cleanQuestion || 'Analyze the attached file(s).').slice(0, 2500)
+      ].filter(Boolean).join('\n').slice(0, 5500);
+    }
 
-  const prompt = [
-    'You are SignalDeck Copilot, powered by the full local Antigravity engine (`agy.exe`) on the user\'s desktop.',
-    toolGuidance,
-    'Use the live SignalDeck snapshot below as primary context for on-screen metrics, models, markets, and news. Format clearly with crisp Markdown (headings, bullets, tables, code blocks, links, inline images). Do NOT output JSON.',
-    '',
-    conversationId
-      ? `=== UPDATED LIVE SCREEN SNAPSHOT (turn update) ===\n${snapshot.slice(0, 8000)}`
-      : `=== LIVE SIGNALDECK SCREEN DATA ===\n${snapshot.slice(0, 11500)}`,
-    attachLines.length
-      ? `\n=== ATTACHED USER FILES (call read_file on each path you need to inspect) ===\n${attachLines.join('\n')}`
-      : '',
-    recentHistory ? `\n=== RECENT CHAT ===\n${recentHistory}` : '',
-    '',
-    `=== USER REQUEST ===\n${(cleanQuestion || 'Analyze the attached file(s).').slice(0, 2000)}`
-  ].filter(Boolean).join('\n');
+    const toolGuidance = webEnabled !== false
+      ? `Tools enabled (web search, file reading, MCPs). Answer general questions directly with a quick search when needed—ignore SignalDeck snapshot unless relevant. Cite web sources as \`[Source](https://...)\`. If generating an image, save it into \`${mediaDir}\` and embed \`![alt](sdmedia://media/<filename>)\`.`
+      : 'Snapshot-only mode: answer concisely from the SignalDeck snapshot and attached files without web search.';
 
-  const parsed = await runAgyChat({
-    prompt: prompt.slice(0, 18000),
+    return [
+      'You are SignalDeck Copilot. Format with crisp Markdown (no JSON). Be concise and direct.',
+      toolGuidance,
+      '',
+      `SIGNALDECK SNAPSHOT (use only if relevant):\n${snapshot.slice(0, 5500)}`,
+      attachLines.length ? `\nATTACHED FILES (call read_file if needed):\n${attachLines.join('\n')}` : '',
+      recentHistory ? `\nRECENT CHAT:\n${recentHistory}` : '',
+      '',
+      `USER REQUEST:\n${(cleanQuestion || 'Analyze the attached file(s).').slice(0, 2500)}`
+    ].filter(Boolean).join('\n').slice(0, 11500);
+  };
+
+  const parsed = await runWarmChatTurn({
+    promptBuilder,
     model,
     conversationId,
     webEnabled,
-    timeoutSec: 180
+    timeoutSec: 180,
+    onEvent
   });
 
   const harvested = harvestMediaAndSources(parsed.response || '');
@@ -1024,9 +1305,9 @@ async function askScreenAssistant({
     conversationId: parsed.conversation_id || conversationId || '',
     model: model && model !== 'default' ? model : readDefaultAgyModel(),
     answeredAt: new Date().toISOString(),
-    durationMs: typeof parsed.duration_seconds === 'number'
-      ? Math.round(parsed.duration_seconds * 1000)
-      : Date.now() - startedAt,
+    durationMs: parsed.durationMs,
+    firstTokenMs: parsed.firstTokenMs,
+    warm: parsed.warm,
     webEnabled: webEnabled !== false,
     engine: webEnabled !== false ? 'Local Antigravity (Full + Web)' : 'Local Antigravity (Snapshot)'
   };
@@ -1045,6 +1326,8 @@ module.exports = {
   summarizeArticles,
   generateHourlyBrief,
   askScreenAssistant,
+  warmChatWorker,
+  shutdownChatWorker,
   saveChatAttachment,
   getSafeMediaPath,
   cancelActiveChat

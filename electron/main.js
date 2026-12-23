@@ -20,6 +20,8 @@ const {
   summarizeArticles,
   listAgyModels,
   askScreenAssistant,
+  warmChatWorker,
+  shutdownChatWorker,
   saveChatAttachment,
   getSafeMediaPath,
   cancelActiveChat,
@@ -705,9 +707,20 @@ function registerIpc() {
     return listAgyModels();
   });
 
-  ipcMain.handle('ai:ask', async (_e, payload) => {
+  ipcMain.handle('ai:warm', (_e, payload) => {
+    const cfg = loadConfig();
+    return warmChatWorker({
+      model: payload?.model !== undefined ? payload.model : (cfg.aiModel || ''),
+      webEnabled: payload?.webEnabled !== false,
+      conversationId: payload?.conversationId || ''
+    });
+  });
+
+  ipcMain.handle('ai:ask', async (e, payload) => {
     const cache = loadCache();
     const cfg = loadConfig();
+    const requestId = payload?.requestId || '';
+    const sender = e.sender;
     return await askScreenAssistant({
       question: payload?.question,
       history: payload?.history || [],
@@ -716,7 +729,14 @@ function registerIpc() {
       conversationId: payload?.conversationId || '',
       attachments: payload?.attachments || [],
       webEnabled: payload?.webEnabled !== false,
-      cache
+      cache,
+      onEvent: requestId
+        ? (evt) => {
+            if (!sender.isDestroyed()) {
+              sender.send('ai:stream', { requestId, ...evt });
+            }
+          }
+        : null
     });
   });
 
@@ -1250,6 +1270,7 @@ app.on('before-quit', () => {
   }
   if (scheduler) scheduler.stop();
   if (mediaBridge) mediaBridge.stop();
+  shutdownChatWorker();
   flushSync();
 });
 

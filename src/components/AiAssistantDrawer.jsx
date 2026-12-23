@@ -41,86 +41,122 @@ function formatBytes(bytes) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function renderInline(text, onOpenImage) {
-  const tokenRe = /(!\[[^\]]*\]\([^)\s]+\)|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|https?:\/\/[^\s<>)"]+)/g;
-  const parts = String(text || '').split(tokenRe);
+function formatLinkLabel(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const out = u.hostname.replace(/^www\./i, '') + (u.pathname && u.pathname !== '/' ? u.pathname : '');
+    return out.length > 48 ? `${out.slice(0, 45)}…` : out;
+  } catch {
+    const clean = String(rawUrl || '').replace(/^https?:\/\/(www\.)?/i, '');
+    return clean.length > 48 ? `${clean.slice(0, 45)}…` : clean;
+  }
+}
+
+function sanitizeDownloadName(name) {
+  return String(name || 'image.png').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'image.png';
+}
+
+function renderLabel(label) {
+  const parts = String(label || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((p, i) => {
     if (!p) return null;
+    if (p.startsWith('**') && p.endsWith('**') && p.length > 4) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith('`') && p.endsWith('`') && p.length > 2) return <code key={i} className="rounded-[2px] px-1 font-mono text-[0.9em]" style={{ backgroundColor: 'var(--sd-surface-alt)' }}>{p.slice(1, -1)}</code>;
+    return <React.Fragment key={i}>{p}</React.Fragment>;
+  });
+}
+
+function renderInline(text, onOpenImage) {
+  const tokenRe = /(!\[[^\]]*\]\((?:[^\s()]+|\([^\s()]*\))+\)|\[[^\]]+\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*\n]+\*|https?:\/\/[^\s<>)"]+)/g;
+  const src = String(text || '');
+  const nodes = [];
+  let last = 0;
+  let m;
+  let key = 0;
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > last) nodes.push(<React.Fragment key={`t-${key++}`}>{src.slice(last, m.index)}</React.Fragment>);
+    const p = m[0];
     const imgMatch = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(p);
+    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)$/.exec(p);
     if (imgMatch) {
-      const src = safeImgSrc(imgMatch[2]);
-      if (src) {
-        return (
+      const imgSrc = safeImgSrc(imgMatch[2]);
+      if (imgSrc) {
+        nodes.push(
           <img
-            key={i}
-            src={src}
+            key={`img-${key++}`}
+            src={imgSrc}
             alt={imgMatch[1] || 'Image'}
             loading="lazy"
             referrerPolicy="no-referrer"
-            onClick={() => onOpenImage?.({ src, alt: imgMatch[1] || 'Image' })}
+            onClick={() => onOpenImage?.({ src: imgSrc, alt: imgMatch[1] || 'Image' })}
             className="my-1.5 max-h-[260px] w-auto cursor-zoom-in rounded-[2px] border object-contain"
             style={{ borderColor: 'var(--sd-rule-soft)' }}
           />
         );
+      } else {
+        nodes.push(<React.Fragment key={`raw-${key++}`}>{p}</React.Fragment>);
       }
-    }
-    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(p);
-    if (linkMatch) {
+    } else if (linkMatch) {
       const href = safeHref(linkMatch[2]);
       if (href) {
-        return (
+        nodes.push(
           <a
-            key={i}
+            key={`a-${key++}`}
             href={href}
             onClick={(e) => openLinkExternal(e, href)}
-            className="inline-flex items-center gap-0.5 font-medium text-[#FF4D1C] underline decoration-[#FF4D1C]/50 underline-offset-2 hover:decoration-[#FF4D1C]"
+            className="break-words font-medium text-[#FF4D1C] underline decoration-[#FF4D1C]/50 underline-offset-2 hover:decoration-[#FF4D1C]"
+            style={{ overflowWrap: 'anywhere' }}
             title={href}
           >
-            {linkMatch[1]}
-            <ExternalLink className="inline h-2.5 w-2.5 shrink-0" />
+            {renderLabel(linkMatch[1])}
+            <ExternalLink className="ml-0.5 inline h-2.5 w-2.5 align-[-1px]" />
           </a>
         );
+      } else {
+        nodes.push(<React.Fragment key={`raw-${key++}`}>{p}</React.Fragment>);
       }
-    }
-    if (/^https?:\/\//i.test(p)) {
+    } else if (/^https?:\/\//i.test(p)) {
       const cleaned = p.replace(/[.,;:!?)]+$/, '');
       const trail = p.slice(cleaned.length);
-      return (
-        <React.Fragment key={i}>
+      nodes.push(
+        <React.Fragment key={`u-${key++}`}>
           <a
             href={cleaned}
             onClick={(e) => openLinkExternal(e, cleaned)}
-            className="break-all text-[#FF4D1C] underline decoration-[#FF4D1C]/50 underline-offset-2 hover:decoration-[#FF4D1C]"
+            className="break-words text-[#FF4D1C] underline decoration-[#FF4D1C]/50 underline-offset-2 hover:decoration-[#FF4D1C]"
+            style={{ overflowWrap: 'anywhere' }}
+            title={cleaned}
           >
-            {cleaned.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 52)}
+            {formatLinkLabel(cleaned)}
           </a>
           {trail}
         </React.Fragment>
       );
-    }
-    if (p.startsWith('**') && p.endsWith('**') && p.length > 4) {
-      return (
-        <strong key={i} className="font-bold" style={{ color: 'var(--sd-ink)' }}>
-          {p.slice(2, -2)}
+    } else if ((p.startsWith('**') && p.endsWith('**') && p.length > 4) || (p.startsWith('__') && p.endsWith('__') && p.length > 4)) {
+      nodes.push(
+        <strong key={`b-${key++}`} className="font-bold" style={{ color: 'var(--sd-ink)' }}>
+          {renderLabel(p.slice(2, -2))}
         </strong>
       );
-    }
-    if (p.startsWith('`') && p.endsWith('`') && p.length > 2) {
-      return (
+    } else if (p.startsWith('`') && p.endsWith('`') && p.length > 2) {
+      nodes.push(
         <code
-          key={i}
+          key={`c-${key++}`}
           className="rounded-[2px] px-1 py-0.5 font-mono text-[10.5px]"
-          style={{ backgroundColor: 'var(--sd-surface-alt)', color: 'var(--sd-ink)' }}
+          style={{ backgroundColor: 'var(--sd-surface-alt)', color: 'var(--sd-ink)', overflowWrap: 'anywhere' }}
         >
           {p.slice(1, -1)}
         </code>
       );
+    } else if (p.startsWith('*') && p.endsWith('*') && p.length > 2) {
+      nodes.push(<em key={`e-${key++}`}>{renderLabel(p.slice(1, -1))}</em>);
+    } else {
+      nodes.push(<React.Fragment key={`x-${key++}`}>{p}</React.Fragment>);
     }
-    if (p.startsWith('*') && p.endsWith('*') && p.length > 2) {
-      return <em key={i}>{p.slice(1, -1)}</em>;
-    }
-    return <React.Fragment key={i}>{p}</React.Fragment>;
-  });
+    last = tokenRe.lastIndex;
+  }
+  if (last < src.length) nodes.push(<React.Fragment key={`tail-${key++}`}>{src.slice(last)}</React.Fragment>);
+  return nodes;
 }
 
 function CodeBlock({ lang, code }) {
@@ -193,12 +229,19 @@ function SafeMarkdown({ text, onOpenImage }) {
       const head = parseCells(filtered[0]);
       const body = filtered.slice(1).map(parseCells);
       blocks.push(
-        <div key={`tbl-${key}`} className="my-2 overflow-x-auto border" style={{ borderColor: 'var(--sd-rule-soft)' }}>
-          <table className="w-full border-collapse text-left text-[11px]">
-            <thead>
+        <div
+          key={`tbl-${key}`}
+          tabIndex={0}
+          role="region"
+          aria-label="Response table"
+          className="my-2 max-h-[340px] max-w-full overflow-auto border"
+          style={{ borderColor: 'var(--sd-rule-soft)' }}
+        >
+          <table className="w-full border-separate border-spacing-0 text-left text-[11px]">
+            <thead className="sticky top-0 z-10">
               <tr style={{ backgroundColor: 'var(--sd-surface-alt)' }}>
                 {head.map((h, hi) => (
-                  <th key={hi} className="border-b px-2 py-1 font-mono text-[9.5px] font-bold uppercase" style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink)' }}>
+                  <th key={hi} className="whitespace-nowrap border-b px-2 py-1 font-mono text-[9.5px] font-bold uppercase" style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink)' }}>
                     {renderInline(h, onOpenImage)}
                   </th>
                 ))}
@@ -206,9 +249,11 @@ function SafeMarkdown({ text, onOpenImage }) {
             </thead>
             <tbody>
               {body.map((row, ri) => (
-                <tr key={ri} className="border-b last:border-b-0" style={{ borderColor: 'var(--sd-rule-soft)' }}>
-                  {row.map((cell, ci) => (
-                    <td key={ci} className="px-2 py-1 align-top">{renderInline(cell, onOpenImage)}</td>
+                <tr key={ri}>
+                  {head.map((_, ci) => (
+                    <td key={ci} className="border-b px-2 py-1 align-top" style={{ borderColor: 'var(--sd-rule-soft)', overflowWrap: 'anywhere' }}>
+                      {renderInline(row[ci] || '', onOpenImage)}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -246,6 +291,11 @@ function SafeMarkdown({ text, onOpenImage }) {
     }
     if (!trimmed) {
       flushAll(idx);
+      return;
+    }
+    if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+      flushAll(idx);
+      blocks.push(<hr key={`hr-${idx}`} className="my-2 border-0 border-t" style={{ borderColor: 'var(--sd-rule-soft)' }} />);
       return;
     }
     if (trimmed.includes('|') && /^\|?.+\|.+\|?$/.test(trimmed)) {
@@ -298,20 +348,20 @@ function SafeMarkdown({ text, onOpenImage }) {
           {renderInline(trimmed.replace(/^>\s?/, ''), onOpenImage)}
         </blockquote>
       );
-    } else if (/^#{1,4}\s+/.test(trimmed)) {
+    } else if (/^#{1,6}\s+/.test(trimmed)) {
       flushAll(idx);
       blocks.push(
         <div
           key={`h-${idx}`}
-          className="mt-2.5 mb-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#FF4D1C]"
+          className="mt-2.5 mb-0.5 text-[12px] font-bold tracking-[0.01em] text-[#FF4D1C]"
         >
-          {trimmed.replace(/^#{1,4}\s+/, '')}
+          {renderInline(trimmed.replace(/^#{1,6}\s+/, ''), onOpenImage)}
         </div>
       );
     } else {
       flushAll(idx);
       blocks.push(
-        <p key={`p-${idx}`} className="my-1 text-[12.5px] leading-[1.5]">
+        <p key={`p-${idx}`} className="my-1 text-[12.5px] leading-[1.5]" style={{ overflowWrap: 'anywhere' }}>
           {renderInline(trimmed, onOpenImage)}
         </p>
       );
@@ -321,7 +371,7 @@ function SafeMarkdown({ text, onOpenImage }) {
     blocks.push(<CodeBlock key="code-end" lang={codeLang} code={codeBuf.join('\n')} />);
   }
   flushAll('end');
-  return <div style={{ color: 'var(--sd-ink-secondary)' }}>{blocks}</div>;
+  return <div className="min-w-0" style={{ color: 'var(--sd-ink-secondary)', overflowWrap: 'anywhere' }}>{blocks}</div>;
 }
 
 const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
@@ -333,7 +383,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   dataCounts,
   selectedModel = '',
   onChangeModel,
-  aiModelsInfo = { defaultModel: 'Orchestrator', models: [] }
+  aiModelsInfo = { defaultModel: 'gemini-helium-low', models: [] }
 }) {
   const [messages, setMessages] = useState([]);
   const [conversationId, setConversationId] = useState('');
@@ -344,6 +394,9 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   const [lightbox, setLightbox] = useState(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streamPhase, setStreamPhase] = useState('');
+  const [streamText, setStreamText] = useState('');
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [error, setError] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
@@ -354,12 +407,67 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   const copyTimerRef = useRef(null);
   const focusTimerRef = useRef(null);
   const messagesRef = useRef(messages);
+  const activeReqRef = useRef('');
+  const streamTextRef = useRef('');
+  const rafRef = useRef(0);
+  const cancelledRef = useRef(false);
   messagesRef.current = messages;
+
+  const stickRef = useRef(true);
+  const isNearBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+  }, []);
+
+  const warmEngine = useCallback((forceFresh = false) => {
+    if (loading) return;
+    window.signalDeck?.warmAI?.({
+      model: selectedModel || '',
+      webEnabled,
+      conversationId: forceFresh ? '' : conversationId
+    })?.catch?.(() => {});
+  }, [loading, selectedModel, webEnabled, conversationId]);
 
   useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!loading) return;
+    const t0 = performance.now();
+    setElapsedMs(0);
+    const iv = setInterval(() => setElapsedMs(performance.now() - t0), 100);
+    return () => clearInterval(iv);
+  }, [loading]);
+
+  useEffect(() => {
+    const api = window.signalDeck;
+    if (!api?.onAiStream) return;
+    return api.onAiStream((evt) => {
+      if (!evt || evt.requestId !== activeReqRef.current) return;
+      if (evt.event === 'status') {
+        if (evt.conversationId) setConversationId(evt.conversationId);
+        if (evt.phase) setStreamPhase(evt.phase);
+      } else if (evt.event === 'delta' && evt.text) {
+        streamTextRef.current += evt.text;
+        if (!rafRef.current) {
+          rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = 0;
+            const stick = isNearBottom();
+            setStreamText(streamTextRef.current);
+            if (stick && scrollRef.current) {
+              requestAnimationFrame(() => {
+                if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+              });
+            }
+          });
+        }
+      }
+    });
+  }, [isNearBottom]);
 
   useEffect(() => {
     const dlg = lightboxRef.current;
@@ -369,7 +477,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   }, [lightbox]);
 
   const labelForModel = (id) => {
-    if (!id) return `Default (${aiModelsInfo?.defaultModel || 'Orchestrator'})`;
+    if (!id) return `Default (${aiModelsInfo?.defaultModel || 'gemini-helium-low'})`;
     const found = (aiModelsInfo?.models || []).find((m) => m.id === id);
     return found ? found.label : id;
   };
@@ -378,14 +486,17 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     if (open) {
       if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
       focusTimerRef.current = setTimeout(() => inputRef.current?.focus(), 60);
+      warmEngine(false);
     }
-  }, [open]);
+  }, [open, warmEngine]);
 
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (scrollRef.current && stickRef.current) {
+      requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      });
     }
-  }, [messages, loading]);
+  }, [messages.length, loading, streamText]);
 
   const uploadFiles = useCallback(async (fileList) => {
     const files = Array.from(fileList || []);
@@ -457,8 +568,15 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
       attachments: currentAttachments,
       at: new Date().toISOString()
     };
+    const requestId = `sd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    activeReqRef.current = requestId;
+    cancelledRef.current = false;
+    streamTextRef.current = '';
+    setStreamText('');
+    setStreamPhase(webEnabled ? 'Warming & thinking...' : 'Analyzing snapshot...');
     setMessages((prev) => [...prev, userMsg]);
     setLoading(true);
+    const startedAt = performance.now();
 
     try {
       const api = window.signalDeck;
@@ -466,6 +584,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         throw new Error('Local Antigravity IPC bridge unavailable.');
       }
       const res = await api.askAI({
+        requestId,
         question: q || 'Analyze attached file(s).',
         model: selectedModel || '',
         conversationId,
@@ -485,14 +604,36 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
           sources: res.sources || [],
           model: res.model || selectedModel,
           durationMs: res.durationMs,
+          firstTokenMs: res.firstTokenMs,
           webEnabled: res.webEnabled,
           engine: res.engine,
           at: res.answeredAt
         }
       ]);
     } catch (err) {
-      setError(err?.message || 'Failed querying local Antigravity.');
+      if (cancelledRef.current || /cancelled/i.test(err?.message || '')) {
+        if (streamTextRef.current.trim()) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              text: `${streamTextRef.current.trim()}\n\n*(Stopped)*`,
+              model: selectedModel,
+              durationMs: Math.round(performance.now() - startedAt),
+              webEnabled
+            }
+          ]);
+        }
+      } else {
+        setError(err?.message || 'Failed querying local Antigravity.');
+      }
     } finally {
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
+      activeReqRef.current = '';
+      streamTextRef.current = '';
+      setStreamText('');
+      setStreamPhase('');
       setLoading(false);
     }
   }, [attachments, loading, uploading, selectedModel, conversationId, webEnabled, screenContext]);
@@ -506,6 +647,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   }, [open, pendingPrompt, loading, onClearPendingPrompt, sendQuestion]);
 
   const handleCancel = async () => {
+    cancelledRef.current = true;
     try {
       await window.signalDeck?.cancelAI?.();
     } catch {}
@@ -583,10 +725,12 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
               <button
                 type="button"
                 onClick={() => {
+                  if (loading) handleCancel();
                   setMessages([]);
                   setConversationId('');
                   setError(null);
                   setAttachments([]);
+                  warmEngine(true);
                 }}
                 className="hw-key p-1.5"
                 title="New chat (reset memory)"
@@ -611,7 +755,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             className="min-w-0 flex-1 cursor-pointer border border-[#35322E] bg-[#171614] px-2 py-1 font-mono text-[10px] font-semibold text-[#F4F1EA] outline-none focus:border-[#FF4D1C]"
             title="Select local agy.exe model (also used for news summaries & hourly brief)"
           >
-            <option value="">Default ({aiModelsInfo?.defaultModel || 'Orchestrator'})</option>
+            <option value="">Default ({aiModelsInfo?.defaultModel || 'gemini-helium-low'})</option>
             {(aiModelsInfo?.models || []).map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -621,7 +765,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         </div>
 
         {/* Messages Stream */}
-        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        <div ref={scrollRef} onScroll={() => { stickRef.current = isNearBottom(); }} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
           {messages.length === 0 && !loading && (
             <div className="space-y-4">
               <div
@@ -668,10 +812,11 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             m.role === 'user' ? (
               <div
                 key={m.id}
-                className="ml-6 border px-3 py-2 text-[12.5px] font-medium"
+                className="ml-6 min-w-0 border px-3 py-2 text-[12.5px] font-medium"
                 style={{
                   borderColor: 'var(--sd-rule)',
-                  backgroundColor: 'var(--sd-surface)'
+                  backgroundColor: 'var(--sd-surface)',
+                  overflowWrap: 'anywhere'
                 }}
               >
                 <div
@@ -710,7 +855,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             ) : (
               <div
                 key={m.id}
-                className="mr-2 border border-l-[3px] px-3 py-2.5"
+                className="mr-2 min-w-0 overflow-hidden border border-l-[3px] px-3 py-2.5"
                 style={{
                   borderColor: 'var(--sd-rule-soft)',
                   borderLeftColor: '#FF4D1C',
@@ -727,7 +872,12 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                   <div className="flex shrink-0 items-center gap-2">
                     {m.webEnabled && <Globe className="h-2.5 w-2.5 text-[#10B981]" title="Web & tools enabled" />}
                     {m.durationMs && (
-                      <span className="tabular-nums">{(m.durationMs / 1000).toFixed(1)}s</span>
+                      <span
+                        className="tabular-nums"
+                        title={m.firstTokenMs ? `First token: ${(m.firstTokenMs / 1000).toFixed(1)}s` : undefined}
+                      >
+                        {(m.durationMs / 1000).toFixed(1)}s
+                      </span>
                     )}
                     <button
                       type="button"
@@ -767,24 +917,42 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
 
           {loading && (
             <div
-              className="flex items-center justify-between gap-2 border border-l-[3px] px-3 py-2.5 font-mono text-[10.5px]"
+              className="mr-2 min-w-0 overflow-hidden border border-l-[3px] px-3 py-2.5"
               style={{
                 borderColor: 'var(--sd-rule-soft)',
                 borderLeftColor: '#10B981',
                 backgroundColor: 'var(--sd-surface)'
               }}
             >
-              <div className="flex items-center gap-2.5">
-                <span className="h-2 w-2 animate-ping rounded-full bg-[#10B981]" />
-                <span>{webEnabled ? 'Antigravity researching & running tools...' : 'Analyzing screen snapshot...'}</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="inline-flex items-center gap-1 border border-[#DC2626]/60 px-2 py-0.5 text-[9.5px] font-bold uppercase text-[#DC2626] hover:bg-[#DC2626]/10"
+              <div
+                className="mb-1.5 flex items-center justify-between font-mono text-[8.5px] uppercase tracking-[0.12em]"
+                style={{ color: 'var(--sd-ink-muted)' }}
               >
-                <Square className="h-2.5 w-2.5 fill-current" /> Stop
-              </button>
+                <span className="truncate pr-2 font-bold text-[#FF4D1C]">
+                  Antigravity{selectedModel ? ` · ${labelForModel(selectedModel)}` : ''}
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="tabular-nums">{(elapsedMs / 1000).toFixed(1)}s</span>
+                  <button
+                    type="button"
+                    onClick={handleCancel}
+                    className="inline-flex items-center gap-1 border border-[#DC2626]/60 px-1.5 py-0.5 text-[8.5px] font-bold uppercase text-[#DC2626] hover:bg-[#DC2626]/10"
+                  >
+                    <Square className="h-2 w-2 fill-current" /> Stop
+                  </button>
+                </div>
+              </div>
+              {streamText ? (
+                <div className="text-[12.5px]">
+                  <SafeMarkdown text={streamText} onOpenImage={setLightbox} />
+                  <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-[#FF4D1C] align-middle" />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 font-mono text-[10px] text-[#10B981]">
+                  <span className="h-2 w-2 animate-ping rounded-full bg-[#10B981]" />
+                  <span>{streamPhase || (webEnabled ? 'Researching & running tools...' : 'Analyzing snapshot...')}</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -903,7 +1071,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
               <div className="flex items-center gap-2">
                 <a
                   href={lightbox.src}
-                  download={lightbox.alt || 'image.png'}
+                  download={sanitizeDownloadName(lightbox.alt)}
                   className="inline-flex items-center gap-1 hover:text-[#FF4D1C]"
                 >
                   <Download className="h-3.5 w-3.5" /> Save
