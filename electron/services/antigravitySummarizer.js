@@ -6,15 +6,249 @@
 
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const execFileAsync = promisify(execFile);
 
-const MAX_STDOUT_BYTES = 256 * 1024;
-const MAX_STDERR_BYTES = 64 * 1024;
+const MAX_STDOUT_BYTES = 2 * 1024 * 1024;
+const MAX_STDERR_BYTES = 128 * 1024;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
 const POSITIVE_MODELS_TTL_MS = 5 * 60 * 1000;
+
+const CHAT_MEDIA_DIR = path.join(__dirname, '..', '..', 'data', 'chat-media');
+const ALLOWED_CHAT_EXTS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp',
+  '.pdf', '.txt', '.md', '.csv', '.json', '.log', '.xml', '.yaml', '.yml',
+  '.docx', '.xlsx', '.pptx', '.doc', '.xls', '.ppt',
+  '.mp3', '.wav', '.m4a', '.ogg', '.mp4', '.webm',
+  '.js', '.ts', '.jsx', '.tsx', '.py', '.cs', '.sql', '.html', '.css'
+]);
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
+const MIME_TO_EXT = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/bmp': '.bmp',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/markdown': '.md',
+  'text/csv': '.csv',
+  'application/json': '.json',
+  'audio/mpeg': '.mp3',
+  'audio/wav': '.wav',
+  'audio/mp4': '.m4a',
+  'audio/ogg': '.ogg',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm'
+};
+const EXT_TO_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.log': 'text/plain; charset=utf-8',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm'
+};
+
+let activeChatChild = null;
+let chatCancelled = false;
+
+function ensureChatMediaDir() {
+  if (!fs.existsSync(CHAT_MEDIA_DIR)) {
+    fs.mkdirSync(CHAT_MEDIA_DIR, { recursive: true });
+  }
+  return CHAT_MEDIA_DIR;
+}
+
+function getSafeMediaPath(filename) {
+  const base = path.basename(String(filename || ''));
+  if (!base || base !== filename || base.includes('..') || !/^[a-zA-Z0-9._-]+$/.test(base)) {
+    return null;
+  }
+  const full = path.resolve(ensureChatMediaDir(), base);
+  const root = path.resolve(CHAT_MEDIA_DIR) + path.sep;
+  if (!full.startsWith(root)) return null;
+  return full;
+}
+
+function saveChatAttachment({ name = 'attachment', mimeType = '', dataBase64 = '', dataUrl = '' } = {}) {
+  let b64 = String(dataBase64 || '').trim();
+  let detectedMime = String(mimeType || '').trim().toLowerCase();
+  if (!b64 && dataUrl) {
+    const m = /^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i.exec(String(dataUrl));
+    if (!m) throw new Error('Invalid attachment data URL');
+    if (m[1]) detectedMime = m[1].toLowerCase();
+    b64 = m[2];
+  }
+  if (!b64) throw new Error('Empty attachment payload');
+
+  const buf = Buffer.from(b64, 'base64');
+  if (!buf.length) throw new Error('Attachment decoded to 0 bytes');
+  if (buf.length > MAX_UPLOAD_BYTES) {
+    throw new Error(`Attachment too large (${(buf.length / 1024 / 1024).toFixed(1)} MB; max 15 MB)`);
+  }
+
+  const rawName = path.basename(String(name || 'file'));
+  let ext = path.extname(rawName).toLowerCase();
+  if (!ext || !ALLOWED_CHAT_EXTS.has(ext)) {
+    ext = MIME_TO_EXT[detectedMime] || '';
+  }
+  if (!ext || !ALLOWED_CHAT_EXTS.has(ext)) {
+    throw new Error(`Unsupported file type: ${rawName || detectedMime || 'unknown'}`);
+  }
+
+  const stem = rawName
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32) || 'file';
+  const filename = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}-${stem}${ext}`;
+  const dest = path.join(ensureChatMediaDir(), filename);
+  fs.writeFileSync(dest, buf);
+
+  return {
+    id: filename,
+    name: rawName,
+    filename,
+    mimeType: detectedMime || EXT_TO_MIME[ext] || 'application/octet-stream',
+    size: buf.length,
+    isImage: IMAGE_EXTS.has(ext),
+    path: dest,
+    url: `sdmedia://media/${encodeURIComponent(filename)}`
+  };
+}
+
+function isAllowedImageHarvestSource(absPath) {
+  const resolved = path.resolve(absPath).toLowerCase();
+  const home = os.homedir();
+  const allowedRoots = [
+    path.resolve(CHAT_MEDIA_DIR),
+    path.join(home, '.gemini', 'antigravity-cli', 'brain'),
+    path.join(home, '.gemini', 'antigravity', 'brain')
+  ].map((r) => path.resolve(r).toLowerCase() + path.sep);
+  return allowedRoots.some((root) => resolved.startsWith(root));
+}
+
+function captureLocalImageToMedia(rawTarget) {
+  try {
+    let target = String(rawTarget || '').trim();
+    if (!target || /^https?:\/\//i.test(target) || /^sdmedia:\/\//i.test(target) || /^data:/i.test(target)) {
+      return null;
+    }
+    if (/^file:\/\//i.test(target)) {
+      target = decodeURIComponent(target.replace(/^file:\/\/\//i, '').replace(/^file:\/\//i, ''));
+      if (/^\/[a-zA-Z]:/.test(target)) target = target.slice(1);
+      target = target.replace(/\//g, path.sep);
+    } else if (/^\/?[a-zA-Z]:[\\/]/.test(target)) {
+      if (target.startsWith('/')) target = target.slice(1);
+      target = target.replace(/\//g, path.sep);
+    } else {
+      const candidate = path.join(ensureChatMediaDir(), path.basename(target));
+      if (!fs.existsSync(candidate)) return null;
+      target = candidate;
+    }
+
+    const ext = path.extname(target).toLowerCase();
+    if (!IMAGE_EXTS.has(ext) || !fs.existsSync(target) || !isAllowedImageHarvestSource(target)) {
+      return null;
+    }
+
+    const mediaDirResolved = path.resolve(ensureChatMediaDir()).toLowerCase() + path.sep;
+    let filename;
+    if (path.resolve(target).toLowerCase().startsWith(mediaDirResolved)) {
+      filename = path.basename(target);
+    } else {
+      const stem = path.basename(target, ext).replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 32) || 'img';
+      filename = `gen-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}-${stem}${ext}`;
+      fs.copyFileSync(target, path.join(ensureChatMediaDir(), filename));
+    }
+    return { filename, url: `sdmedia://media/${encodeURIComponent(filename)}` };
+  } catch {
+    return null;
+  }
+}
+
+function harvestMediaAndSources(text) {
+  let md = String(text || '');
+  const images = [];
+  const seenImg = new Set();
+  const sources = [];
+  const seenSrc = new Set();
+
+  // Rewrite markdown images ![alt](target)
+  md = md.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (full, alt, target) => {
+    const cleanTarget = target.replace(/^<|>$/g, '');
+    if (/^https?:\/\//i.test(cleanTarget) || /^sdmedia:\/\//i.test(cleanTarget)) {
+      if (!seenImg.has(cleanTarget)) {
+        seenImg.add(cleanTarget);
+        images.push({ alt: alt || 'Image', url: cleanTarget });
+      }
+      return full;
+    }
+    const captured = captureLocalImageToMedia(cleanTarget);
+    if (captured) {
+      if (!seenImg.has(captured.url)) {
+        seenImg.add(captured.url);
+        images.push({ alt: alt || captured.filename, url: captured.url, filename: captured.filename });
+      }
+      return `![${alt || captured.filename}](${captured.url})`;
+    }
+    return full;
+  });
+
+  // Convert markdown links pointing at local generated images into inline images too
+  md = md.replace(/(?<!!)\[([^\]]*)\]\((file:\/\/\/[^)\s]+|[a-zA-Z]:[\\/][^)\s]+)\)/g, (full, label, target) => {
+    const captured = captureLocalImageToMedia(target);
+    if (captured) {
+      if (!seenImg.has(captured.url)) {
+        seenImg.add(captured.url);
+        images.push({ alt: label || captured.filename, url: captured.url, filename: captured.filename });
+      }
+      return `![${label || captured.filename}](${captured.url})`;
+    }
+    return full;
+  });
+
+  // Extract cited web sources [label](https://...)
+  const linkRe = /(?<!!)\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let m;
+  while ((m = linkRe.exec(md)) !== null) {
+    const url = m[2];
+    if (!seenSrc.has(url)) {
+      seenSrc.add(url);
+      sources.push({ title: m[1].slice(0, 80), url });
+    }
+  }
+
+  return { text: md, images, sources: sources.slice(0, 12) };
+}
+
+function cancelActiveChat() {
+  if (activeChatChild) {
+    chatCancelled = true;
+    killProcessTree(activeChatChild);
+    activeChatChild = null;
+    return true;
+  }
+  return false;
+}
 
 const DEFAULT_AGY_PATH = process.env.LOCALAPPDATA
   ? path.join(
@@ -200,7 +434,7 @@ async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
     throw new Error('Local agy.exe not found');
   }
 
-  const args = ['-p', prompt];
+  const args = [];
   const cleanModel = String(model || '').trim();
   if (cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel)) {
     args.push('--model', cleanModel);
@@ -210,7 +444,9 @@ async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
     '--output-format',
     'text',
     '--print-timeout',
-    `${timeoutSec}s`
+    `${timeoutSec}s`,
+    '-p',
+    prompt
   );
 
   return new Promise((resolve, reject) => {
@@ -614,54 +850,202 @@ function buildScreenSnapshot(cache = {}, screenContext = {}) {
   ].filter(Boolean).join('\n\n');
 }
 
-async function askScreenAssistant({ question, history = [], screenContext = {}, cache = {}, model = '' }) {
+async function runAgyChat({ prompt, model = '', conversationId = '', webEnabled = true, timeoutSec = 180 }) {
+  const agyPath = await resolveAgyPath();
+  if (!agyPath) {
+    throw new Error('Local agy.exe not found');
+  }
+
+  const mediaDir = ensureChatMediaDir();
+  const args = [];
+  const cleanModel = String(model || '').trim();
+  if (cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel)) {
+    args.push('--model', cleanModel);
+  }
+  if (webEnabled !== false) {
+    args.push('--mode', 'auto');
+  }
+  args.push(
+    '--output-format', 'json',
+    '--disable-slash-commands',
+    '--add-dir', mediaDir,
+    '--print-timeout', `${timeoutSec}s`
+  );
+  if (conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId))) {
+    args.push('--conversation', String(conversationId));
+  }
+  // CRITICAL: keep -p <prompt> LAST
+  args.push('-p', prompt);
+
+  chatCancelled = false;
+  return new Promise((resolve, reject) => {
+    const child = spawn(agyPath, args, {
+      shell: false,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    activeChatChild = child;
+
+    let stdout = '';
+    let stderr = '';
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+
+    const killTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (activeChatChild === child) activeChatChild = null;
+      killProcessTree(child);
+      reject(new Error(`Antigravity timed out after ${timeoutSec + 15}s`));
+    }, (timeoutSec + 15) * 1000);
+
+    child.stdout.on('data', (chunk) => {
+      if (stdoutBytes >= MAX_STDOUT_BYTES) return;
+      const str = chunk.toString('utf8');
+      stdoutBytes += chunk.length;
+      stdout += str;
+    });
+    child.stderr.on('data', (chunk) => {
+      if (stderrBytes >= MAX_STDERR_BYTES) return;
+      const str = chunk.toString('utf8');
+      stderrBytes += chunk.length;
+      stderr += str;
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      if (activeChatChild === child) activeChatChild = null;
+      reject(err);
+    });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      if (activeChatChild === child) activeChatChild = null;
+      if (chatCancelled) {
+        return reject(new Error('Request cancelled.'));
+      }
+      if (code !== 0 && !stdout.trim()) {
+        return reject(new Error(`agy exited with code ${code}: ${stderr.trim().slice(0, 300)}`));
+      }
+      try {
+        const parsed = extractJSON(stdout);
+        if (parsed.error) return reject(new Error(parsed.error));
+        resolve(parsed);
+      } catch {
+        const raw = stdout.trim();
+        if (!raw) return reject(new Error(stderr.trim().slice(0, 300) || 'Empty agy response'));
+        resolve({ response: raw, conversation_id: conversationId || '' });
+      }
+    });
+  });
+}
+
+async function askScreenAssistant({
+  question,
+  history = [],
+  screenContext = {},
+  cache = {},
+  model = '',
+  conversationId = '',
+  attachments = [],
+  webEnabled = true
+}) {
   const cleanQuestion = String(question || '').trim();
-  if (!cleanQuestion) {
-    throw new Error('Question cannot be empty');
+  const validAttachments = Array.isArray(attachments)
+    ? attachments.filter((a) => a && a.filename && getSafeMediaPath(a.filename))
+    : [];
+  if (!cleanQuestion && validAttachments.length === 0) {
+    throw new Error('Question or attachment required');
   }
 
   const startedAt = Date.now();
+  const mediaDir = ensureChatMediaDir();
   const snapshot = buildScreenSnapshot(cache, screenContext);
-  const recentHistory = (history || [])
-    .slice(-6)
-    .map((msg) => `${msg.role === 'assistant' ? 'ASSISTANT' : 'USER'}: ${String(msg.text || '').slice(0, 600)}`)
-    .join('\n');
+  const attachLines = validAttachments.map((a) => {
+    const absPath = getSafeMediaPath(a.filename);
+    return `- ${a.name || a.filename} (${a.mimeType || 'file'}, ${Math.round((a.size || 0) / 1024)} KB): ${absPath}`;
+  });
+  const recentHistory = !conversationId
+    ? (history || [])
+        .slice(-6)
+        .map((msg) => `${msg.role === 'assistant' ? 'ASSISTANT' : 'USER'}: ${String(msg.text || '').slice(0, 600)}`)
+        .join('\n')
+    : '';
+
+  const toolGuidance = webEnabled !== false
+    ? [
+        'You have the FULL local Antigravity Desktop toolset enabled:',
+        '- Live internet search (`search_web`) — use it freely for current prices, releases, news, benchmarks, docs, fact-checking, or anything beyond the on-screen snapshot.',
+        '- All configured MCP servers & plugins (e.g., `firecrawl`, `levels-fyi`, `gmail`, `gdrive`, `playwright-brave-ext`, `local-ai`, `gemini-api`).',
+        '- Multimodal file reading (`read_file` works on images, PDFs, spreadsheets, docs, audio, video, and logs).',
+        `- File creation (\`write_file\`) and image generation (\`invoke_subagent\` with \`TypeName: "image-generator"\`). Save or copy any generated/exported image into \`${mediaDir}\` and embed it with Markdown: \`![description](sdmedia://media/<filename>)\`.`,
+        '- When citing web sources, always include clickable Markdown links `[Source Title](https://...)`.'
+      ].join('\n')
+    : 'Snapshot-only mode is toggled ON: answer concisely from the SignalDeck live screen snapshot and any attached files.';
 
   const prompt = [
-    'You are SignalDeck Copilot, running 100% locally via Antigravity CLI (agy.exe) on the user\'s desktop.',
-    'Answer the user\'s question clearly, concisely, and accurately using ONLY the live SignalDeck screen snapshot below.',
-    'If a detail is not in the snapshot, say so honestly. Format with crisp Markdown bullets and bold numbers/names.',
-    'Do NOT output JSON — respond naturally as a sharp analyst.',
+    'You are SignalDeck Copilot, powered by the full local Antigravity engine (`agy.exe`) on the user\'s desktop.',
+    toolGuidance,
+    'Use the live SignalDeck snapshot below as primary context for on-screen metrics, models, markets, and news. Format clearly with crisp Markdown (headings, bullets, tables, code blocks, links, inline images). Do NOT output JSON.',
     '',
-    '=== LIVE SIGNALDECK SCREEN DATA ===',
-    snapshot.slice(0, 12000),
+    conversationId
+      ? `=== UPDATED LIVE SCREEN SNAPSHOT (turn update) ===\n${snapshot.slice(0, 8000)}`
+      : `=== LIVE SIGNALDECK SCREEN DATA ===\n${snapshot.slice(0, 11500)}`,
+    attachLines.length
+      ? `\n=== ATTACHED USER FILES (call read_file on each path you need to inspect) ===\n${attachLines.join('\n')}`
+      : '',
     recentHistory ? `\n=== RECENT CHAT ===\n${recentHistory}` : '',
     '',
-    `=== USER QUESTION ===\n${cleanQuestion.slice(0, 1000)}`
+    `=== USER REQUEST ===\n${(cleanQuestion || 'Analyze the attached file(s).').slice(0, 2000)}`
   ].filter(Boolean).join('\n');
 
-  const raw = await runAgyPrompt(prompt.slice(0, 15500), 120, model);
-  const answer = String(raw || '').trim();
-  if (!answer) {
+  const parsed = await runAgyChat({
+    prompt: prompt.slice(0, 18000),
+    model,
+    conversationId,
+    webEnabled,
+    timeoutSec: 180
+  });
+
+  const harvested = harvestMediaAndSources(parsed.response || '');
+  const answer = harvested.text.trim();
+  if (!answer && harvested.images.length === 0) {
     throw new Error('Local Antigravity returned an empty response');
   }
   return {
     answer,
+    images: harvested.images,
+    sources: harvested.sources,
+    conversationId: parsed.conversation_id || conversationId || '',
     model: model && model !== 'default' ? model : readDefaultAgyModel(),
     answeredAt: new Date().toISOString(),
-    durationMs: Date.now() - startedAt,
-    engine: 'Local Antigravity (agy)'
+    durationMs: typeof parsed.duration_seconds === 'number'
+      ? Math.round(parsed.duration_seconds * 1000)
+      : Date.now() - startedAt,
+    webEnabled: webEnabled !== false,
+    engine: webEnabled !== false ? 'Local Antigravity (Full + Web)' : 'Local Antigravity (Snapshot)'
   };
 }
 
 module.exports = {
   DEFAULT_AGY_PATH,
+  CHAT_MEDIA_DIR,
+  EXT_TO_MIME,
   resolveAgyPath,
   readDefaultAgyModel,
   listAgyModels,
   runAgyPrompt,
+  runAgyChat,
   extractJSON,
   summarizeArticles,
   generateHourlyBrief,
-  askScreenAssistant
+  askScreenAssistant,
+  saveChatAttachment,
+  getSafeMediaPath,
+  cancelActiveChat
 };

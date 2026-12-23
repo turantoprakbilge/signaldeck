@@ -8,14 +8,30 @@ const {
   screen,
   nativeImage,
   Notification,
-  session
+  session,
+  protocol
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const { loadCache, saveCache, loadConfig, saveConfig, flushSync, toggleBookmark, toggleDismiss, clearDismissed } = require('./services/store');
 const { RefreshScheduler } = require('./services/scheduler');
-const { summarizeArticles, listAgyModels, askScreenAssistant } = require('./services/antigravitySummarizer');
+const {
+  summarizeArticles,
+  listAgyModels,
+  askScreenAssistant,
+  saveChatAttachment,
+  getSafeMediaPath,
+  cancelActiveChat,
+  EXT_TO_MIME
+} = require('./services/antigravitySummarizer');
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'sdmedia',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true }
+  }
+]);
 const { MediaBridge } = require('./services/mediaBridge');
 const {
   DEFAULT_SPOTIFY_PRESETS,
@@ -697,8 +713,19 @@ function registerIpc() {
       history: payload?.history || [],
       screenContext: payload?.screenContext || {},
       model: payload?.model !== undefined ? payload.model : (cfg.aiModel || ''),
+      conversationId: payload?.conversationId || '',
+      attachments: payload?.attachments || [],
+      webEnabled: payload?.webEnabled !== false,
       cache
     });
+  });
+
+  ipcMain.handle('ai:upload', (_e, payload) => {
+    return saveChatAttachment(payload || {});
+  });
+
+  ipcMain.handle('ai:cancel', () => {
+    return { cancelled: cancelActiveChat() };
   });
 
   ipcMain.handle('scheduler:status', () => {
@@ -1063,6 +1090,31 @@ function configureEmbedHeaders() {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('com.signaldeck.desktop');
+  try {
+    protocol.handle('sdmedia', async (request) => {
+      try {
+        const u = new URL(request.url);
+        const filename = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+        const filePath = getSafeMediaPath(filename);
+        if (!filePath || !fs.existsSync(filePath)) {
+          return new Response('Not Found', { status: 404 });
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        const data = await fs.promises.readFile(filePath);
+        return new Response(data, {
+          status: 200,
+          headers: {
+            'Content-Type': EXT_TO_MIME[ext] || 'application/octet-stream',
+            'Cache-Control': 'private, max-age=3600'
+          }
+        });
+      } catch {
+        return new Response('Bad Request', { status: 400 });
+      }
+    });
+  } catch (err) {
+    console.warn('[main] Could not register sdmedia protocol:', err.message);
+  }
   configureEmbedHeaders();
   configureMediaPartitions();
 

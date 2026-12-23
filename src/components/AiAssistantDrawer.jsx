@@ -1,24 +1,111 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Send, Trash2, Copy, Check, Terminal } from 'lucide-react';
+import {
+  X, Send, Trash2, Copy, Check, Terminal, Paperclip, Globe, Square,
+  FileText, ExternalLink, Download, Maximize2
+} from 'lucide-react';
 
 const QUICK_PROMPTS = [
-  'Which Top 10 AI model is the best value right now?',
-  "What is the #1 tech story I shouldn't miss today?",
-  'Summarize how my stocks (incl. ANT, ALV.DE, SIE.DE, SAP.DE) & crypto are moving',
+  'Search the web: any major AI model releases in the last 48 hours?',
+  'Which Top 10 AI model on screen is the best value right now?',
+  'Check live analyst consensus on ANT, ALV.DE, SIE.DE, and SAP.DE',
   'Compare the #1 Artificial Analysis model vs #1 LMArena model'
 ];
 
-function renderInline(text) {
-  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+const MAX_UPLOAD_MB = 15;
+
+function safeHref(url) {
+  const s = String(url || '').trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  return null;
+}
+
+function safeImgSrc(url) {
+  const s = String(url || '').trim();
+  if (/^https?:\/\//i.test(s) || /^sdmedia:\/\/media\//i.test(s) || /^data:image\//i.test(s)) return s;
+  return null;
+}
+
+function openLinkExternal(e, url) {
+  e.preventDefault();
+  if (window.signalDeck?.openExternal) {
+    window.signalDeck.openExternal(url);
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function renderInline(text, onOpenImage) {
+  const tokenRe = /(!\[[^\]]*\]\([^)\s]+\)|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*|https?:\/\/[^\s<>)"]+)/g;
+  const parts = String(text || '').split(tokenRe);
   return parts.map((p, i) => {
-    if (p.startsWith('**') && p.endsWith('**')) {
+    if (!p) return null;
+    const imgMatch = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(p);
+    if (imgMatch) {
+      const src = safeImgSrc(imgMatch[2]);
+      if (src) {
+        return (
+          <img
+            key={i}
+            src={src}
+            alt={imgMatch[1] || 'Image'}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onClick={() => onOpenImage?.({ src, alt: imgMatch[1] || 'Image' })}
+            className="my-1.5 max-h-[260px] w-auto cursor-zoom-in rounded-[2px] border object-contain"
+            style={{ borderColor: 'var(--sd-rule-soft)' }}
+          />
+        );
+      }
+    }
+    const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(p);
+    if (linkMatch) {
+      const href = safeHref(linkMatch[2]);
+      if (href) {
+        return (
+          <a
+            key={i}
+            href={href}
+            onClick={(e) => openLinkExternal(e, href)}
+            className="inline-flex items-center gap-0.5 font-medium text-[#FF4D1C] underline decoration-[#FF4D1C]/50 underline-offset-2 hover:decoration-[#FF4D1C]"
+            title={href}
+          >
+            {linkMatch[1]}
+            <ExternalLink className="inline h-2.5 w-2.5 shrink-0" />
+          </a>
+        );
+      }
+    }
+    if (/^https?:\/\//i.test(p)) {
+      const cleaned = p.replace(/[.,;:!?)]+$/, '');
+      const trail = p.slice(cleaned.length);
+      return (
+        <React.Fragment key={i}>
+          <a
+            href={cleaned}
+            onClick={(e) => openLinkExternal(e, cleaned)}
+            className="break-all text-[#FF4D1C] underline decoration-[#FF4D1C]/50 underline-offset-2 hover:decoration-[#FF4D1C]"
+          >
+            {cleaned.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 52)}
+          </a>
+          {trail}
+        </React.Fragment>
+      );
+    }
+    if (p.startsWith('**') && p.endsWith('**') && p.length > 4) {
       return (
         <strong key={i} className="font-bold" style={{ color: 'var(--sd-ink)' }}>
           {p.slice(2, -2)}
         </strong>
       );
     }
-    if (p.startsWith('`') && p.endsWith('`')) {
+    if (p.startsWith('`') && p.endsWith('`') && p.length > 2) {
       return (
         <code
           key={i}
@@ -29,23 +116,56 @@ function renderInline(text) {
         </code>
       );
     }
+    if (p.startsWith('*') && p.endsWith('*') && p.length > 2) {
+      return <em key={i}>{p.slice(1, -1)}</em>;
+    }
     return <React.Fragment key={i}>{p}</React.Fragment>;
   });
 }
 
-function SafeMarkdown({ text }) {
+function CodeBlock({ lang, code }) {
+  const [copied, setCopied] = useState(false);
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    } catch {}
+  };
+  return (
+    <div className="my-2 overflow-hidden border" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: '#111110' }}>
+      <div className="flex items-center justify-between border-b border-[#2A2825] bg-[#1A1917] px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#9E988C]">
+        <span>{lang || 'code'}</span>
+        <button type="button" onClick={onCopy} className="flex items-center gap-1 hover:text-[#FF4D1C]">
+          {copied ? <Check className="h-3 w-3 text-[#10B981]" /> : <Copy className="h-3 w-3" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-[1.48] text-[#F4F1EA]">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function SafeMarkdown({ text, onOpenImage }) {
   const lines = String(text || '').split(/\r?\n/);
   const blocks = [];
   let bullets = [];
+  let ordered = [];
+  let tableRows = [];
+  let inCode = false;
+  let codeLang = '';
+  let codeBuf = [];
 
-  const flushBullets = (keyBase) => {
-    if (bullets.length > 0) {
+  const flushBullets = (key) => {
+    if (bullets.length) {
       blocks.push(
-        <ul key={`ul-${keyBase}`} className="my-1.5 space-y-1">
+        <ul key={`ul-${key}`} className="my-1.5 space-y-1">
           {bullets.map((b, bi) => (
             <li key={bi} className="flex items-start gap-2 text-[12px] leading-[1.45]">
               <span className="mt-[7px] h-1 w-1 shrink-0 bg-[#FF4D1C]" />
-              <span>{renderInline(b)}</span>
+              <span className="min-w-0 flex-1">{renderInline(b, onOpenImage)}</span>
             </li>
           ))}
         </ul>
@@ -53,35 +173,154 @@ function SafeMarkdown({ text }) {
       bullets = [];
     }
   };
+  const flushOrdered = (key) => {
+    if (ordered.length) {
+      blocks.push(
+        <ol key={`ol-${key}`} className="my-1.5 list-decimal space-y-1 pl-4 text-[12px] leading-[1.45]">
+          {ordered.map((b, bi) => (
+            <li key={bi}>{renderInline(b, onOpenImage)}</li>
+          ))}
+        </ol>
+      );
+      ordered = [];
+    }
+  };
+  const flushTable = (key) => {
+    if (!tableRows.length) return;
+    const filtered = tableRows.filter((r) => !/^\s*\|?[\s:-]+\|[\s|:-]*$/.test(r));
+    if (filtered.length >= 1) {
+      const parseCells = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const head = parseCells(filtered[0]);
+      const body = filtered.slice(1).map(parseCells);
+      blocks.push(
+        <div key={`tbl-${key}`} className="my-2 overflow-x-auto border" style={{ borderColor: 'var(--sd-rule-soft)' }}>
+          <table className="w-full border-collapse text-left text-[11px]">
+            <thead>
+              <tr style={{ backgroundColor: 'var(--sd-surface-alt)' }}>
+                {head.map((h, hi) => (
+                  <th key={hi} className="border-b px-2 py-1 font-mono text-[9.5px] font-bold uppercase" style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink)' }}>
+                    {renderInline(h, onOpenImage)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {body.map((row, ri) => (
+                <tr key={ri} className="border-b last:border-b-0" style={{ borderColor: 'var(--sd-rule-soft)' }}>
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="px-2 py-1 align-top">{renderInline(cell, onOpenImage)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+    tableRows = [];
+  };
+  const flushAll = (key) => {
+    flushBullets(key);
+    flushOrdered(key);
+    flushTable(key);
+  };
 
   lines.forEach((raw, idx) => {
-    const line = raw.trim();
-    if (!line) {
-      flushBullets(idx);
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('```')) {
+      if (inCode) {
+        blocks.push(<CodeBlock key={`code-${idx}`} lang={codeLang} code={codeBuf.join('\n')} />);
+        inCode = false;
+        codeLang = '';
+        codeBuf = [];
+      } else {
+        flushAll(idx);
+        inCode = true;
+        codeLang = trimmed.slice(3).trim();
+      }
       return;
     }
-    if (/^[-*•]\s+/.test(line)) {
-      bullets.push(line.replace(/^[-*•]\s+/, ''));
-    } else if (/^#{1,3}\s+/.test(line)) {
+    if (inCode) {
+      codeBuf.push(raw);
+      return;
+    }
+    if (!trimmed) {
+      flushAll(idx);
+      return;
+    }
+    if (trimmed.includes('|') && /^\|?.+\|.+\|?$/.test(trimmed)) {
       flushBullets(idx);
+      flushOrdered(idx);
+      tableRows.push(trimmed);
+      return;
+    }
+    flushTable(idx);
+
+    const imgLine = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/.exec(trimmed);
+    if (imgLine) {
+      flushAll(idx);
+      const src = safeImgSrc(imgLine[2]);
+      if (src) {
+        blocks.push(
+          <figure key={`fig-${idx}`} className="my-2 overflow-hidden border" style={{ borderColor: 'var(--sd-rule-soft)' }}>
+            <img
+              src={src}
+              alt={imgLine[1] || 'Generated image'}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onClick={() => onOpenImage?.({ src, alt: imgLine[1] || 'Image' })}
+              className="max-h-[300px] w-full cursor-zoom-in bg-black/10 object-contain"
+            />
+            {imgLine[1] && (
+              <figcaption className="flex items-center justify-between px-2 py-1 font-mono text-[9px]" style={{ color: 'var(--sd-ink-muted)', backgroundColor: 'var(--sd-surface-alt)' }}>
+                <span className="truncate">{imgLine[1]}</span>
+                <button type="button" onClick={() => onOpenImage?.({ src, alt: imgLine[1] })} className="ml-2 shrink-0 hover:text-[#FF4D1C]" title="Zoom">
+                  <Maximize2 className="h-3 w-3" />
+                </button>
+              </figcaption>
+            )}
+          </figure>
+        );
+        return;
+      }
+    }
+
+    if (/^[-*•]\s+/.test(trimmed)) {
+      flushOrdered(idx);
+      bullets.push(trimmed.replace(/^[-*•]\s+/, ''));
+    } else if (/^\d+\.\s+/.test(trimmed)) {
+      flushBullets(idx);
+      ordered.push(trimmed.replace(/^\d+\.\s+/, ''));
+    } else if (/^>\s?/.test(trimmed)) {
+      flushAll(idx);
+      blocks.push(
+        <blockquote key={`bq-${idx}`} className="my-1.5 border-l-2 border-[#FF4D1C]/60 pl-2.5 text-[12px] italic opacity-90">
+          {renderInline(trimmed.replace(/^>\s?/, ''), onOpenImage)}
+        </blockquote>
+      );
+    } else if (/^#{1,4}\s+/.test(trimmed)) {
+      flushAll(idx);
       blocks.push(
         <div
           key={`h-${idx}`}
-          className="mt-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#FF4D1C]"
+          className="mt-2.5 mb-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#FF4D1C]"
         >
-          {line.replace(/^#{1,3}\s+/, '')}
+          {trimmed.replace(/^#{1,4}\s+/, '')}
         </div>
       );
     } else {
-      flushBullets(idx);
+      flushAll(idx);
       blocks.push(
-        <p key={`p-${idx}`} className="my-1 text-[12.5px] leading-[1.48]">
-          {renderInline(line)}
+        <p key={`p-${idx}`} className="my-1 text-[12.5px] leading-[1.5]">
+          {renderInline(trimmed, onOpenImage)}
         </p>
       );
     }
   });
-  flushBullets('end');
+  if (inCode && codeBuf.length) {
+    blocks.push(<CodeBlock key="code-end" lang={codeLang} code={codeBuf.join('\n')} />);
+  }
+  flushAll('end');
   return <div style={{ color: 'var(--sd-ink-secondary)' }}>{blocks}</div>;
 }
 
@@ -97,12 +336,21 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   aiModelsInfo = { defaultModel: 'Orchestrator', models: [] }
 }) {
   const [messages, setMessages] = useState([]);
+  const [conversationId, setConversationId] = useState('');
+  const [webEnabled, setWebEnabled] = useState(true);
+  const [attachments, setAttachments] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [lightbox, setLightbox] = useState(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
+  const fileRef = useRef(null);
+  const lightboxRef = useRef(null);
   const copyTimerRef = useRef(null);
   const focusTimerRef = useRef(null);
   const messagesRef = useRef(messages);
@@ -112,6 +360,13 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    const dlg = lightboxRef.current;
+    if (!dlg) return;
+    if (lightbox && !dlg.open) dlg.showModal();
+    if (!lightbox && dlg.open) dlg.close();
+  }, [lightbox]);
 
   const labelForModel = (id) => {
     if (!id) return `Default (${aiModelsInfo?.defaultModel || 'Orchestrator'})`;
@@ -132,14 +387,76 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     }
   }, [messages, loading]);
 
+  const uploadFiles = useCallback(async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const api = window.signalDeck;
+    if (!api?.uploadAiAttachment) {
+      setError('Attachment upload IPC unavailable.');
+      return;
+    }
+    setUploading(true);
+    setError(null);
+    try {
+      const added = [];
+      for (const file of files) {
+        if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+          throw new Error(`${file.name} exceeds ${MAX_UPLOAD_MB} MB limit.`);
+        }
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+          reader.readAsDataURL(file);
+        });
+        const meta = await api.uploadAiAttachment({
+          name: file.name || 'pasted-image.png',
+          mimeType: file.type || '',
+          dataUrl
+        });
+        added.push(meta);
+      }
+      setAttachments((prev) => [...prev, ...added].slice(0, 6));
+    } catch (err) {
+      setError(err?.message || 'Failed uploading attachment.');
+    } finally {
+      setUploading(false);
+    }
+  }, []);
+
+  const handlePaste = useCallback((e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const files = items.filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+    if (files.length) {
+      e.preventDefault();
+      uploadFiles(files);
+    }
+  }, [uploadFiles]);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (e.dataTransfer?.files?.length) {
+      uploadFiles(e.dataTransfer.files);
+    }
+  }, [uploadFiles]);
+
   const sendQuestion = useCallback(async (rawQuestion) => {
     const q = String(rawQuestion || '').trim();
-    if (!q || loading) return;
+    const currentAttachments = attachments;
+    if ((!q && currentAttachments.length === 0) || loading || uploading) return;
     setError(null);
     setInput('');
+    setAttachments([]);
 
     const prior = messagesRef.current;
-    const userMsg = { id: `u-${Date.now()}`, role: 'user', text: q, at: new Date().toISOString() };
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: q || 'Analyze attached file(s).',
+      attachments: currentAttachments,
+      at: new Date().toISOString()
+    };
     setMessages((prev) => [...prev, userMsg]);
     setLoading(true);
 
@@ -149,19 +466,26 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         throw new Error('Local Antigravity IPC bridge unavailable.');
       }
       const res = await api.askAI({
-        question: q,
+        question: q || 'Analyze attached file(s).',
         model: selectedModel || '',
+        conversationId,
+        attachments: currentAttachments,
+        webEnabled,
         history: prior.slice(-6).map((m) => ({ role: m.role, text: m.text })),
         screenContext
       });
+      if (res.conversationId) setConversationId(res.conversationId);
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           text: res.answer,
+          images: res.images || [],
+          sources: res.sources || [],
           model: res.model || selectedModel,
           durationMs: res.durationMs,
+          webEnabled: res.webEnabled,
           engine: res.engine,
           at: res.answeredAt
         }
@@ -171,7 +495,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     } finally {
       setLoading(false);
     }
-  }, [loading, selectedModel, screenContext]);
+  }, [attachments, loading, uploading, selectedModel, conversationId, webEnabled, screenContext]);
 
   useEffect(() => {
     if (open && pendingPrompt && !loading) {
@@ -181,15 +505,19 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     }
   }, [open, pendingPrompt, loading, onClearPendingPrompt, sendQuestion]);
 
+  const handleCancel = async () => {
+    try {
+      await window.signalDeck?.cancelAI?.();
+    } catch {}
+  };
+
   const handleCopy = async (id, text) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopiedId(null), 1500);
-    } catch {
-      // ignore
-    }
+    } catch {}
   };
 
   if (!open) return null;
@@ -198,26 +526,40 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="flex-1 bg-black/45" onClick={onClose} />
       <aside
-        className="sd-contain-widget flex h-full w-full max-w-[440px] flex-col border-l-2 shadow-2xl"
+        className="sd-contain-widget relative flex h-full w-full max-w-[490px] flex-col border-l-2 shadow-2xl"
         style={{
           backgroundColor: 'var(--sd-drawer-bg)',
           borderColor: 'var(--sd-rule)',
           color: 'var(--sd-ink)'
         }}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver(false); }}
+        onDrop={handleDrop}
       >
+        {dragOver && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-[#FF4D1C] bg-black/75 font-mono text-[12px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
+            Drop images or files to attach
+          </div>
+        )}
+
         {/* Matte-Carbon Hardware Header */}
         <div className="hw-deck flex items-center justify-between border-b border-[#2E2C28] px-4 py-3">
           <div>
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 animate-led-blink rounded-full bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.85)]" />
               <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.15em] text-[#F4F1EA]">
-                Ask Antigravity // Local
+                Ask Antigravity // Full
               </span>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[8.5px] uppercase tracking-[0.1em] text-[#9E988C]">
               <span className="border border-[#3A3731] bg-[#1F1E1B] px-1.5 py-0.5 text-[#10B981]">
-                AGY.EXE
+                {webEnabled ? 'WEB + TOOLS' : 'SNAPSHOT'}
               </span>
+              {conversationId && (
+                <span className="border border-[#3A3731] bg-[#1F1E1B] px-1.5 py-0.5 text-[#F59E0B]">
+                  MEM
+                </span>
+              )}
               <span>AA {dataCounts?.aa || 0}</span>
               <span>·</span>
               <span>{dataCounts?.news || 0} NEWS</span>
@@ -227,19 +569,32 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWebEnabled((v) => !v)}
+              className="hw-key flex items-center gap-1 px-2 py-1 font-mono text-[9px] font-bold uppercase"
+              style={webEnabled ? { borderColor: '#10B981', color: '#10B981' } : undefined}
+              title="Toggle full Antigravity web search, MCP tools, file I/O & image generation"
+            >
+              <Globe className="h-3 w-3" />
+              {webEnabled ? 'Web ON' : 'Web OFF'}
+            </button>
             {messages.length > 0 && (
               <button
+                type="button"
                 onClick={() => {
                   setMessages([]);
+                  setConversationId('');
                   setError(null);
+                  setAttachments([]);
                 }}
                 className="hw-key p-1.5"
-                title="Clear chat"
+                title="New chat (reset memory)"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             )}
-            <button onClick={onClose} className="hw-key p-1.5" title="Close (Esc)">
+            <button type="button" onClick={onClose} className="hw-key p-1.5" title="Close (Esc)">
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -275,10 +630,10 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
               >
                 <div className="flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-[#FF4D1C]">
                   <Terminal className="h-3 w-3" />
-                  100% Local Screen Copilot
+                  Full Desktop Antigravity Copilot
                 </div>
-                <p className="mt-1 text-[12px] leading-[1.45]" style={{ color: 'var(--sd-ink-secondary)' }}>
-                  Ask anything about the live Artificial Analysis Top 10, LMArena Elo, stocks (incl. <strong className="font-semibold">ANT, ALV.DE, SIE.DE, SAP.DE</strong>), crypto, or today&apos;s news dispatches. Powered solely by your local <code className="font-mono text-[10.5px]">agy.exe</code>.
+                <p className="mt-1 text-[12px] leading-[1.48]" style={{ color: 'var(--sd-ink-secondary)' }}>
+                  Same tools as your Antigravity desktop app: <strong className="font-semibold">live web search</strong>, MCP plugins, <strong className="font-semibold">image generation</strong>, file/screenshot upload, and multi-turn memory — plus live context for Artificial Analysis, LMArena, markets &amp; news.
                 </p>
               </div>
 
@@ -287,11 +642,12 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                   className="mb-2 font-mono text-[9px] font-bold uppercase tracking-[0.14em]"
                   style={{ color: 'var(--sd-ink-muted)' }}
                 >
-                  Quick Questions
+                  Quick Prompts
                 </div>
                 <div className="space-y-1.5">
                   {QUICK_PROMPTS.map((q) => (
                     <button
+                      type="button"
                       key={q}
                       onClick={() => sendQuestion(q)}
                       className="w-full border px-3 py-2 text-left text-[12px] font-medium transition hover:border-[#FF4D1C]"
@@ -324,12 +680,37 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                 >
                   You
                 </div>
-                {m.text}
+                {m.attachments?.length > 0 && (
+                  <div className="mb-1.5 flex flex-wrap gap-1.5">
+                    {m.attachments.map((att) =>
+                      att.isImage ? (
+                        <img
+                          key={att.id}
+                          src={att.url}
+                          alt={att.name}
+                          onClick={() => setLightbox({ src: att.url, alt: att.name })}
+                          className="h-16 w-16 cursor-zoom-in rounded-[2px] border object-cover"
+                          style={{ borderColor: 'var(--sd-rule-soft)' }}
+                        />
+                      ) : (
+                        <span
+                          key={att.id}
+                          className="inline-flex items-center gap-1 border px-2 py-1 font-mono text-[9.5px]"
+                          style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface-alt)' }}
+                        >
+                          <FileText className="h-3 w-3 text-[#FF4D1C]" />
+                          {att.name}
+                        </span>
+                      )
+                    )}
+                  </div>
+                )}
+                <div className="whitespace-pre-wrap">{m.text}</div>
               </div>
             ) : (
               <div
                 key={m.id}
-                className="mr-2 border border-l-[3px] border-l-[#FF4D1C] px-3 py-2.5"
+                className="mr-2 border border-l-[3px] px-3 py-2.5"
                 style={{
                   borderColor: 'var(--sd-rule-soft)',
                   borderLeftColor: '#FF4D1C',
@@ -340,14 +721,16 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                   className="mb-1 flex items-center justify-between font-mono text-[8.5px] uppercase tracking-[0.12em]"
                   style={{ color: 'var(--sd-ink-muted)' }}
                 >
-                  <span className="font-bold text-[#FF4D1C]">
+                  <span className="truncate pr-2 font-bold text-[#FF4D1C]">
                     Antigravity{m.model ? ` · ${labelForModel(m.model)}` : ''}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
+                    {m.webEnabled && <Globe className="h-2.5 w-2.5 text-[#10B981]" title="Web & tools enabled" />}
                     {m.durationMs && (
                       <span className="tabular-nums">{(m.durationMs / 1000).toFixed(1)}s</span>
                     )}
                     <button
+                      type="button"
                       onClick={() => handleCopy(m.id, m.text)}
                       className="opacity-65 transition hover:text-[#FF4D1C] hover:opacity-100"
                       title="Copy answer"
@@ -360,22 +743,48 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                     </button>
                   </div>
                 </div>
-                <SafeMarkdown text={m.text} />
+                <SafeMarkdown text={m.text} onOpenImage={setLightbox} />
+                {m.sources?.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1 border-t pt-2" style={{ borderColor: 'var(--sd-rule-soft)' }}>
+                    {m.sources.slice(0, 6).map((s) => (
+                      <a
+                        key={s.url}
+                        href={s.url}
+                        onClick={(e) => openLinkExternal(e, s.url)}
+                        className="inline-flex max-w-full items-center gap-1 border px-1.5 py-0.5 font-mono text-[9px] hover:border-[#FF4D1C] hover:text-[#FF4D1C]"
+                        style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink-muted)' }}
+                        title={s.url}
+                      >
+                        <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">{s.title}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           )}
 
           {loading && (
             <div
-              className="flex items-center gap-2.5 border border-l-[3px] px-3 py-2.5 font-mono text-[10.5px]"
+              className="flex items-center justify-between gap-2 border border-l-[3px] px-3 py-2.5 font-mono text-[10.5px]"
               style={{
                 borderColor: 'var(--sd-rule-soft)',
                 borderLeftColor: '#10B981',
                 backgroundColor: 'var(--sd-surface)'
               }}
             >
-              <span className="h-2 w-2 animate-ping rounded-full bg-[#10B981]" />
-              <span>Local agy.exe analyzing your screen...</span>
+              <div className="flex items-center gap-2.5">
+                <span className="h-2 w-2 animate-ping rounded-full bg-[#10B981]" />
+                <span>{webEnabled ? 'Antigravity researching & running tools...' : 'Analyzing screen snapshot...'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex items-center gap-1 border border-[#DC2626]/60 px-2 py-0.5 text-[9.5px] font-bold uppercase text-[#DC2626] hover:bg-[#DC2626]/10"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" /> Stop
+              </button>
             </div>
           )}
 
@@ -395,26 +804,75 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
           className="border-t p-3"
           style={{ borderColor: 'var(--sd-rule)', backgroundColor: 'var(--sd-surface)' }}
         >
+          {attachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {attachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="relative flex items-center gap-1.5 border px-1.5 py-1 pr-5 font-mono text-[9.5px]"
+                  style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface-alt)' }}
+                >
+                  {att.isImage ? (
+                    <img src={att.url} alt={att.name} className="h-7 w-7 rounded-[2px] object-cover" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 text-[#FF4D1C]" />
+                  )}
+                  <div className="max-w-[120px] truncate">
+                    <div className="truncate">{att.name}</div>
+                    <div className="text-[8px] opacity-65">{formatBytes(att.size)}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
+                    className="absolute top-0.5 right-0.5 opacity-60 hover:text-[#DC2626] hover:opacity-100"
+                    title="Remove"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="flex items-end gap-2">
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.docx,.xlsx,.pptx,.mp3,.wav,.mp4,.webm"
+              className="hidden"
+              onChange={(e) => { uploadFiles(e.target.files); e.target.value = ''; }}
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={loading || uploading}
+              className="flex h-[44px] w-[36px] shrink-0 items-center justify-center border transition hover:border-[#FF4D1C] hover:text-[#FF4D1C]"
+              style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink-muted)' }}
+              title="Attach image, PDF, doc, CSV, or media (or drag & drop / Ctrl+V)"
+            >
+              <Paperclip className="h-4 w-4" />
+            </button>
             <textarea
               ref={inputRef}
               rows={2}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   sendQuestion(input);
                 }
               }}
-              placeholder="Ask about any model, stock, crypto, or story on screen... (Enter to send)"
+              placeholder={uploading ? 'Uploading attachment...' : 'Ask anything, search the web, paste an image (Ctrl+V)...'}
               className="flex-1 resize-none border bg-transparent px-2.5 py-2 text-[12px] outline-none focus:border-[#FF4D1C]"
               style={{ borderColor: 'var(--sd-rule-soft)' }}
               disabled={loading}
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || uploading || (!input.trim() && attachments.length === 0)}
               className="keycap-orange h-[44px] px-3 font-mono text-[10px] font-bold uppercase tracking-[0.1em]"
               title="Send to local Antigravity"
             >
@@ -425,11 +883,40 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             className="mt-1.5 flex items-center justify-between font-mono text-[8.5px] uppercase tracking-[0.1em]"
             style={{ color: 'var(--sd-ink-muted)' }}
           >
-            <span>Runs locally via agy.exe · Zero API keys</span>
-            <span>Ctrl+K toggle · Esc close</span>
+            <span>Full agy.exe · Web + MCP + Images · Ctrl+V paste</span>
+            <span>Ctrl+K · Esc</span>
           </div>
         </form>
       </aside>
+
+      <dialog
+        ref={lightboxRef}
+        onClick={(e) => { if (e.target === lightboxRef.current) setLightbox(null); }}
+        onClose={() => setLightbox(null)}
+        className="max-h-[90vh] max-w-[90vw] border bg-[#0E0E0D] p-2 text-[#F4F1EA] backdrop:bg-black/80"
+        style={{ borderColor: '#35322E' }}
+      >
+        {lightbox && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-4 border-b border-[#2E2C28] pb-1.5 font-mono text-[10px]">
+              <span className="truncate">{lightbox.alt || 'Image preview'}</span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={lightbox.src}
+                  download={lightbox.alt || 'image.png'}
+                  className="inline-flex items-center gap-1 hover:text-[#FF4D1C]"
+                >
+                  <Download className="h-3.5 w-3.5" /> Save
+                </a>
+                <button type="button" onClick={() => setLightbox(null)} className="hover:text-[#FF4D1C]">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <img src={lightbox.src} alt={lightbox.alt} className="max-h-[80vh] max-w-[85vw] object-contain" />
+          </div>
+        )}
+      </dialog>
     </div>
   );
 });

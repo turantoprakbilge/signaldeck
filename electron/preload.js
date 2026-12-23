@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('signalDeck', {
   refreshMarkets: () => ipcRenderer.invoke('markets:refresh'),
   getAiModels: () => ipcRenderer.invoke('ai:models'),
   askAI: (payload) => ipcRenderer.invoke('ai:ask', payload),
+  uploadAiAttachment: (payload) => ipcRenderer.invoke('ai:upload', payload),
+  cancelAI: () => ipcRenderer.invoke('ai:cancel'),
   getSchedulerStatus: () => ipcRenderer.invoke('scheduler:status'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   updateConfig: (patch) => ipcRenderer.invoke('config:update', patch),
