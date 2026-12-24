@@ -269,8 +269,8 @@ function RadarCompareView({ candidates }) {
 
       {/* Chart + Spec Table */}
       <div className="grid gap-4 lg:grid-cols-12">
-        <div className="hw-well flex items-center justify-center p-2 lg:col-span-6">
-          <svg viewBox="0 0 380 304" className="h-[280px] w-full max-w-[380px]">
+        <div className="hw-well flex min-w-0 items-center justify-center overflow-hidden p-2 lg:col-span-6">
+          <svg viewBox="0 0 380 304" className="h-[240px] w-full max-w-[380px] sm:h-[280px]">
             {staticRadarGrid}
 
             {/* Model Polygons */}
@@ -307,7 +307,7 @@ function RadarCompareView({ candidates }) {
         </div>
 
         {/* Side-by-side Matrix */}
-        <div className="hw-well overflow-x-auto p-3 lg:col-span-6">
+        <div className="hw-well min-w-0 overflow-x-auto p-2.5 sm:p-3 lg:col-span-6">
           <table className="w-full border-collapse font-mono text-[10.5px]">
             <thead>
               <tr className="border-b border-[#2E2C28] text-left text-[9px] uppercase tracking-[0.1em] text-[#8E897E]">
@@ -617,8 +617,8 @@ function FrontierMapView({ scatterModels }) {
       </div>
 
       {/* SVG Stage */}
-      <div className="hw-well p-2">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-[260px] w-full">
+      <div className="hw-well min-w-0 overflow-hidden p-2">
+        <svg viewBox={`0 0 ${W} ${H}`} className="h-[210px] w-full sm:h-[260px]">
           {staticGrid}
 
           {/* Crosshair Reticle for Active Model */}
@@ -796,26 +796,26 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
   const radarCandidates = (data?.top10Families?.length ? data.top10Families : data?.top10Intelligence) || [];
 
   return (
-    <section className="hw-deck sd-contain-widget flex flex-col">
+    <section className="hw-deck sd-contain-widget flex min-w-0 flex-col overflow-hidden">
       {/* Top Anodized Instrument Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2B2926] px-4 py-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#FF4D1C] shadow-[0_0_8px_rgba(255,77,28,0.8)]" />
-            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#F4F1EA]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#2B2926] px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#FF4D1C] shadow-[0_0_8px_rgba(255,77,28,0.8)]" />
+            <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA] sm:text-[11px] sm:tracking-[0.16em]">
               Artificial Analysis // Top 10
             </span>
             <span className="border border-[#3A3731] bg-[#21201D] px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.1em] text-[#FF4D1C]">
               {meta.indexVersion?.replace('Intelligence Index ', 'IDX ') || 'LIVE'}
             </span>
           </div>
-          <div className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#8E897E]">
+          <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-[#8E897E] sm:text-[9.5px] sm:tracking-[0.1em]">
             {meta.totalModels || 0} live models · Intelligence · Speed · Cost · Latency
           </div>
         </div>
 
         {/* 3 Hardware Mode Switches */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {MODES.map((md) => {
             const Icon = md.icon;
             const active = mode === md.id;
@@ -823,11 +823,11 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
               <button
                 key={md.id}
                 onClick={() => setMode(md.id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-[9.5px] uppercase tracking-[0.1em] ${
+                className={`flex items-center gap-1 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.08em] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-[9.5px] sm:tracking-[0.1em] ${
                   active ? 'hw-key-active' : 'hw-key'
                 }`}
               >
-                <Icon className="h-3 w-3" />
+                <Icon className="h-3 w-3 shrink-0" />
                 <span>{md.label}</span>
               </button>
             );
@@ -836,7 +836,7 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
       </div>
 
       {/* Console Body */}
-      <div className="p-4">
+      <div className="p-2.5 sm:p-4">
         {mode === 'radar' ? (
           <RadarCompareView candidates={radarCandidates} />
         ) : mode === 'frontier' ? (
@@ -992,9 +992,9 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                           }`}
                         >
                           {/* Model & Rank */}
-                          <div className="col-span-7 flex min-w-0 items-center gap-2 md:col-span-1">
+                          <div className="col-span-8 flex min-w-0 items-center gap-1.5 sm:gap-2 md:col-span-1">
                             <span
-                              className={`w-5 shrink-0 font-mono text-[10px] font-bold tabular-nums ${
+                              className={`w-4 shrink-0 font-mono text-[10px] font-bold tabular-nums sm:w-5 ${
                                 m.rank === 1 ? 'text-[#FF4D1C]' : 'text-[#7D786E]'
                               }`}
                             >
@@ -1008,9 +1008,9 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                               color={color}
                               size={18}
                             />
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <span className="truncate text-[12px] font-semibold text-[#F4F1EA]">
+                                <span className="truncate text-[11.5px] font-semibold text-[#F4F1EA] sm:text-[12px]">
                                   {m.shortName}
                                 </span>
                                 {m.isOpenWeights && (
@@ -1019,14 +1019,14 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-center gap-1.5 font-mono text-[9px] text-[#7D786E]">
-                                <span>{m.creator}</span>
+                              <div className="flex min-w-0 items-center gap-1 truncate font-mono text-[8.5px] text-[#7D786E] sm:gap-1.5 sm:text-[9px]">
+                                <span className="truncate">{m.creator}</span>
                                 <span>·</span>
-                                <span>{formatContext(m.contextWindow)}</span>
+                                <span className="shrink-0">{formatContext(m.contextWindow)}</span>
                                 {m.isReasoning && (
                                   <>
                                     <span>·</span>
-                                    <span className="text-[#A39E93]">RSN</span>
+                                    <span className="shrink-0 text-[#A39E93]">RSN</span>
                                   </>
                                 )}
                               </div>
@@ -1067,24 +1067,24 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                           </div>
 
                           {/* Mobile compact readout */}
-                          <div className="col-span-5 flex items-center justify-end gap-2 font-mono text-[11px] tabular-nums md:hidden">
+                          <div className="col-span-4 flex items-center justify-end gap-1.5 font-mono text-[11px] tabular-nums md:hidden">
                             <span className="font-bold text-[#F4F1EA]">
                               {formatMetricDisplay(m, sortKey)}
                             </span>
-                            <span className="text-[9px] text-[#8E897E]">
+                            <span className="text-[8.5px] text-[#8E897E]">
                               {formatMetricUnit(sortKey)}
                             </span>
                             {isExpanded ? (
-                              <ChevronUp className="h-3.5 w-3.5 text-[#FF4D1C]" />
+                              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#FF4D1C]" />
                             ) : (
-                              <ChevronDown className="h-3.5 w-3.5 opacity-50" />
+                              <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
                             )}
                           </div>
                         </button>
 
                         {/* Expanded Sub-Benchmark Telemetry Drawer */}
                         {isExpanded && (
-                          <div className="animate-fade-in border-t border-[#2E2C28] bg-[#0E0E0D] px-4 py-3">
+                          <div className="animate-fade-in border-t border-[#2E2C28] bg-[#0E0E0D] px-2.5 py-2.5 sm:px-4 sm:py-3">
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8E897E]">
                               <span>Sub-Benchmark Telemetry — {m.name}</span>
                               <div className="flex items-center gap-3">

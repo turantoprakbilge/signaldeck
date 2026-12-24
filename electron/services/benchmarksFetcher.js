@@ -1,16 +1,19 @@
 /**
  * Live benchmark fetchers & parsers for:
  *  - Artificial Analysis Leaderboard (Intelligence Index v5.1, Speed, Latency, Cost, Sub-Benchmarks)
- *  - LMArena text leaderboard CSV (human-preference Elo cross-check)
- *  - OpenRouter models API (recent model drops & pricing)
- *  - Epoch AI notable models CSV (RFC-4180 multiline-safe parser)
+ *  - Arena.ai / LMArena official leaderboard dataset (Hugging Face Datasets Server:
+ *    both `text_style_control` and raw `text` overall boards)
+ *  - OpenRouter models API (deduplicated recent model drops & pricing)
+ *  - Epoch AI all_ai_models.csv (RFC-4180 multiline-safe parser, clean URLs & dedup)
  */
 
 const ENDPOINTS = {
   artificialAnalysis: 'https://artificialanalysis.ai/leaderboards/models',
-  lmarena: 'https://raw.githubusercontent.com/arielshakaramiro/llm-leaderboard-tracker/main/data/text.csv',
+  lmarenaDataset: 'lmarena-ai/leaderboard-dataset',
+  lmarenaDatasetUrl: 'https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset',
+  lmarenaApiBase: 'https://datasets-server.huggingface.co/filter',
   openrouter: 'https://openrouter.ai/api/v1/models',
-  epoch: 'https://epoch.ai/data/notable_ai_models.csv'
+  epoch: 'https://epoch.ai/data/all_ai_models.csv'
 };
 
 const FETCH_TIMEOUT_MS = 25000;
@@ -471,62 +474,112 @@ async function fetchArtificialAnalysis() {
   };
 }
 
-async function fetchLMArena() {
-  const cached = conditionalCache.get(ENDPOINTS.lmarena);
-  const headers = {};
-  if (cached?.etag) headers['If-None-Match'] = cached.etag;
-  if (cached?.lastModified) headers['If-Modified-Since'] = cached.lastModified;
-
-  const res = await fetchWithTimeout(ENDPOINTS.lmarena, 25000, 'text/csv, text/plain, */*', headers);
-  if (res.status === 304 && cached?.data) {
-    return cached.data;
-  }
-  const text = await res.text();
-  const rows = parseCSV(text);
-
-  const byDate = new Map();
-  for (const r of rows) {
-    const date = (r.date || '').trim();
-    const model = (r.model || '').trim();
-    const rating = toFiniteNumber(r.rating);
-    if (!date || !model || rating === null) continue;
-    if (!byDate.has(date)) byDate.set(date, []);
-    byDate.get(date).push({
-      date,
-      model,
-      organization: (r.organization || '').trim(),
-      orgLabel: normalizeOrg(r.organization),
-      license: (r.license || 'Unknown').trim(),
-      rating: round1(rating),
-      ratingLower: toFiniteNumber(r.rating_lower),
-      ratingUpper: toFiniteNumber(r.rating_upper),
-      votes: toFiniteNumber(r.votes) || 0,
-      rank: toFiniteNumber(r.rank) || 0
-    });
-  }
-
-  const dates = Array.from(byDate.keys()).sort();
-  if (dates.length === 0) {
-    throw new Error('LMArena CSV parsed zero valid snapshots');
-  }
-
-  const latestDate = dates[dates.length - 1];
-  const prevDate = dates.length >= 2 ? dates[dates.length - 2] : null;
-  const prevMap = new Map();
-  if (prevDate) {
-    for (const m of byDate.get(prevDate)) {
-      prevMap.set(m.model, m);
+function extractUrls(raw) {
+  if (!raw) return [];
+  const matches = String(raw).match(/https?:\/\/[^\s<>")'\]]+/g) || [];
+  const seen = new Set();
+  const out = [];
+  for (const m of matches) {
+    const cleaned = m.replace(/[.,;]+$/, '');
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
     }
   }
+  return out;
+}
 
-  const latest = byDate
-    .get(latestDate)
+const QUANT_SUFFIX_RE = /\s+(?:INT[48]|FP[48]|BF16|FP16|GGUF|AWQ|GPTQ|NVFP4|MXFP[48])$/i;
+const OR_VARIANT_SUFFIX_RE = /:(?:batch|free|tee|exacto|extended|thinking|beta)$/i;
+
+async function fetchArenaBoard(config, label, prevBoard = null) {
+  const where = encodeURIComponent(`"category"='overall'`);
+  const baseUrl = `${ENDPOINTS.lmarenaApiBase}?dataset=${encodeURIComponent(ENDPOINTS.lmarenaDataset)}&config=${encodeURIComponent(config)}&split=latest&where=${where}`;
+
+  const firstRes = await fetchWithTimeout(`${baseUrl}&offset=0&length=100`, 20000, 'application/json');
+  const firstJson = await firstRes.json();
+  if (!Array.isArray(firstJson.rows) || firstJson.rows.length === 0) {
+    throw new Error(`Arena.ai HF dataset (${config}) returned no overall rows`);
+  }
+
+  const totalRows = toFiniteNumber(firstJson.num_rows_total) || firstJson.rows.length;
+  // Fetch all overall rows (typically ~400-500 rows => 4 extra tiny JSON pages in parallel)
+  const extraOffsets = [];
+  for (let off = 100; off < Math.min(totalRows, 600); off += 100) {
+    extraOffsets.push(off);
+  }
+  const extraPages = await Promise.all(
+    extraOffsets.map((off) =>
+      fetchWithTimeout(`${baseUrl}&offset=${off}&length=100`, 20000, 'application/json').then((r) => r.json())
+    )
+  );
+
+  const rawRows = [
+    ...firstJson.rows.map((x) => x.row),
+    ...extraPages.flatMap((p) => (Array.isArray(p.rows) ? p.rows.map((x) => x.row) : []))
+  ].filter((r) => r && r.category === 'overall' && r.model_name && isNum(toFiniteNumber(r.rating)));
+
+  if (rawRows.length === 0) {
+    throw new Error(`Arena.ai HF dataset (${config}) parsed zero valid overall models`);
+  }
+
+  const dates = Array.from(
+    new Set(rawRows.map((r) => String(r.leaderboard_publish_date || '').trim()).filter(Boolean))
+  ).sort();
+  const latestDate = dates[dates.length - 1] || null;
+
+  const latestRows = latestDate
+    ? rawRows.filter((r) => String(r.leaderboard_publish_date || '').trim() === latestDate)
+    : rawRows;
+
+  // Compute deltas only against the SAME official HF board config
+  const isOfficialPrev =
+    prevBoard &&
+    prevBoard.config === config &&
+    Array.isArray(prevBoard.models) &&
+    prevBoard.models.length > 0;
+  let prevDate = null;
+  let prevMap = null;
+  if (isOfficialPrev && prevBoard.snapshotDate && latestDate && prevBoard.snapshotDate < latestDate) {
+    prevDate = prevBoard.snapshotDate;
+    prevMap = new Map(prevBoard.models.map((m) => [m.model, m]));
+  } else if (isOfficialPrev && prevBoard.snapshotDate === latestDate) {
+    prevDate = prevBoard.previousDate || null;
+    prevMap = new Map(prevBoard.models.map((m) => [m.model, m]));
+  }
+
+  const sameSnapshot = Boolean(isOfficialPrev && prevBoard.snapshotDate === latestDate);
+
+  const models = latestRows
+    .map((r) => {
+      const rating = toFiniteNumber(r.rating);
+      const ratingLower = toFiniteNumber(r.rating_lower);
+      const ratingUpper = toFiniteNumber(r.rating_upper);
+      const rawRank = toFiniteNumber(r.rank);
+      return {
+        date: latestDate,
+        model: String(r.model_name).trim(),
+        organization: String(r.organization || '').trim(),
+        orgLabel: normalizeOrg(r.organization),
+        license: String(r.license || 'Unknown').trim(),
+        rating: round1(rating),
+        ratingLower: ratingLower !== null ? round1(ratingLower) : null,
+        ratingUpper: ratingUpper !== null ? round1(ratingUpper) : null,
+        votes: Math.round(toFiniteNumber(r.vote_count) || 0),
+        rank: rawRank !== null && rawRank > 0 ? Math.round(rawRank) : 0
+      };
+    })
     .sort((a, b) => b.rating - a.rating || a.rank - b.rank)
     .map((m, idx) => {
       const rank = m.rank > 0 ? m.rank : idx + 1;
-      const prev = prevMap.get(m.model);
-      const deltaRating = prev ? round1(m.rating - prev.rating) : null;
-      const deltaRank = prev && prev.rank > 0 ? prev.rank - rank : null;
+      const prev = prevMap ? prevMap.get(m.model) : null;
+      const deltaRating = sameSnapshot
+        ? (prev?.deltaRating ?? null)
+        : (prev ? round1(m.rating - prev.rating) : null);
+      const deltaRank = sameSnapshot
+        ? (prev?.deltaRank ?? null)
+        : (prev && prev.rank > 0 ? prev.rank - rank : null);
+      const isNew = sameSnapshot ? Boolean(prev?.isNew) : Boolean(prevDate && !prev);
       return {
         ...m,
         rank,
@@ -536,22 +589,56 @@ async function fetchLMArena() {
             : null,
         deltaRating,
         deltaRank,
-        isNew: !prev && prevDate !== null
+        isNew
       };
-    });
+    })
+    .slice(0, 150);
 
-  const payload = {
+  return {
+    config,
+    label,
     snapshotDate: latestDate,
     previousDate: prevDate,
-    totalModels: latest.length,
-    models: latest
+    totalModels: latestRows.length,
+    models
   };
-  conditionalCache.set(ENDPOINTS.lmarena, {
-    etag: res.headers.get('etag') || null,
-    lastModified: res.headers.get('last-modified') || null,
-    data: payload
-  });
-  return payload;
+}
+
+async function fetchLMArena(prevLMArena = null) {
+  const isOfficialSource = prevLMArena?.sourceId === ENDPOINTS.lmarenaDataset;
+  const prevStyle = isOfficialSource ? prevLMArena?.boards?.styleControl || null : null;
+  const prevRaw = isOfficialSource ? prevLMArena?.boards?.raw || null : null;
+
+  const [styleRes, rawRes] = await Promise.allSettled([
+    fetchArenaBoard('text_style_control', 'Style Control', prevStyle),
+    fetchArenaBoard('text', 'Raw Elo', prevRaw)
+  ]);
+
+  if (styleRes.status !== 'fulfilled' && rawRes.status !== 'fulfilled') {
+    throw new Error(
+      `Arena.ai HF fetch failed: ${styleRes.reason?.message || rawRes.reason?.message}`
+    );
+  }
+
+  const styleControl = styleRes.status === 'fulfilled' ? styleRes.value : null;
+  const raw = rawRes.status === 'fulfilled' ? rawRes.value : null;
+  const primary = styleControl || raw;
+  const defaultBoard = styleControl ? 'styleControl' : 'raw';
+
+  return {
+    sourceId: ENDPOINTS.lmarenaDataset,
+    source: 'Arena.ai (Official)',
+    sourceUrl: ENDPOINTS.lmarenaDatasetUrl,
+    defaultBoard,
+    snapshotDate: primary.snapshotDate,
+    previousDate: primary.previousDate,
+    totalModels: primary.totalModels,
+    models: primary.models,
+    boards: {
+      ...(styleControl ? { styleControl } : {}),
+      ...(raw ? { raw } : {})
+    }
+  };
 }
 
 async function fetchOpenRouter() {
@@ -561,7 +648,22 @@ async function fetchOpenRouter() {
     throw new Error('OpenRouter API missing data array');
   }
 
+  const rawIds = new Set(json.data.map((m) => String(m?.id || '').trim()).filter(Boolean));
+  const rawCount = json.data.length;
+
   const allModels = json.data
+    .filter((m) => {
+      const id = String(m?.id || '').trim();
+      if (!id) return false;
+      // Drop rolling alias pointers like "~google/gemini-helium-latest"
+      if (id.startsWith('~')) return false;
+      // Drop :batch / :free / :tee etc. when the canonical base model exists
+      if (OR_VARIANT_SUFFIX_RE.test(id)) {
+        const baseId = id.replace(OR_VARIANT_SUFFIX_RE, '');
+        if (rawIds.has(baseId)) return false;
+      }
+      return true;
+    })
     .map((m) => {
       const promptPerTok = toFiniteNumber(m.pricing?.prompt);
       const completionPerTok = toFiniteNumber(m.pricing?.completion);
@@ -593,7 +695,11 @@ async function fetchOpenRouter() {
     .sort((a, b) => (b.createdTs || 0) - (a.createdTs || 0));
 
   return {
-    totalModels: allModels.length,
+    source: 'OpenRouter API',
+    sourceUrl: 'https://openrouter.ai/models',
+    latestDate: allModels[0]?.createdAt ? allModels[0].createdAt.slice(0, 10) : null,
+    totalModels: rawCount,
+    distinctModels: allModels.length,
     models: allModels.slice(0, 30)
   };
 }
@@ -604,14 +710,14 @@ async function fetchEpochAI() {
   if (cached?.etag) headers['If-None-Match'] = cached.etag;
   if (cached?.lastModified) headers['If-Modified-Since'] = cached.lastModified;
 
-  const res = await fetchWithTimeout(ENDPOINTS.epoch, 25000, 'text/csv, text/plain, */*', headers);
+  const res = await fetchWithTimeout(ENDPOINTS.epoch, 30000, 'text/csv, text/plain, */*', headers);
   if (res.status === 304 && cached?.data) {
     return cached.data;
   }
   const text = await res.text();
   const rows = parseCSV(text);
 
-  const drops = rows
+  const parsed = rows
     .map((r) => {
       const name = (r.Model || '').trim();
       const pubDate = (r['Publication date'] || '').trim();
@@ -619,6 +725,11 @@ async function fetchEpochAI() {
       const params = toFiniteNumber(r.Parameters);
       const activeParams = toFiniteNumber(r['Active parameters']);
       const flop = toFiniteNumber(r['Training compute (FLOP)']);
+      const accessibility = (r['Model accessibility'] || '').trim();
+      const links = extractUrls(r.Link);
+      const openFlag = (r['Open model weights?'] || '').trim();
+      const openWeights =
+        /^open|yes|true$/i.test(openFlag) || /^open weights/i.test(accessibility);
       return {
         model: name,
         organization: (r.Organization || 'Unknown').trim(),
@@ -629,19 +740,35 @@ async function fetchEpochAI() {
         activeParameters: activeParams,
         trainingFlop: flop,
         frontierModel: /^true|yes|1$/i.test((r['Frontier model'] || '').trim()),
-        openWeights: /^open|yes|true$/i.test((r['Open model weights?'] || '').trim()),
-        accessibility: (r['Model accessibility'] || '').trim(),
+        isNotable: Boolean((r['Notability criteria'] || '').trim()),
+        openWeights,
+        accessibility,
         country: (r['Country (of organization)'] || '').trim(),
-        link: (r.Link || '').trim(),
+        link: links[0] || '',
+        links,
         abstract: (r.Abstract || '').replace(/\s+/g, ' ').trim().slice(0, 280)
       };
     })
-    .filter(Boolean)
+    .filter(Boolean);
+
+  // Deduplicate pure quantization rows (e.g. "Muse Glimmer 1.5 INT4") when the base model exists on the same date
+  const baseKeys = new Set(parsed.map((d) => `${d.publicationDate}|${d.model.toLowerCase()}`));
+  const deduped = parsed
+    .filter((d) => {
+      if (QUANT_SUFFIX_RE.test(d.model)) {
+        const base = d.model.replace(QUANT_SUFFIX_RE, '').trim().toLowerCase();
+        if (baseKeys.has(`${d.publicationDate}|${base}`)) return false;
+      }
+      return true;
+    })
     .sort((a, b) => b.publicationDate.localeCompare(a.publicationDate));
 
   const payload = {
-    totalModels: drops.length,
-    recentDrops: drops.slice(0, 40)
+    source: 'Epoch AI (all_ai_models.csv)',
+    sourceUrl: 'https://epoch.ai/data/ai-models',
+    latestDate: deduped[0]?.publicationDate || null,
+    totalModels: deduped.length,
+    recentDrops: deduped.slice(0, 40)
   };
   conditionalCache.set(ENDPOINTS.epoch, {
     etag: res.headers.get('etag') || null,
@@ -651,16 +778,16 @@ async function fetchEpochAI() {
   return payload;
 }
 
-async function fetchAllBenchmarks(onProgress = () => {}) {
+async function fetchAllBenchmarks(onProgress = () => {}, options = {}) {
   onProgress({
     phase: 'benchmarks',
-    message: 'Pulling Artificial Analysis, LMArena, OpenRouter & Epoch AI...'
+    message: 'Pulling Artificial Analysis, Arena.ai (Official HF), OpenRouter & Epoch AI...'
   });
   const errors = [];
 
   const [aaRes, lmRes, orRes, epRes] = await Promise.allSettled([
     fetchArtificialAnalysis(),
-    fetchLMArena(),
+    fetchLMArena(options.prevLMArena || null),
     fetchOpenRouter(),
     fetchEpochAI()
   ]);

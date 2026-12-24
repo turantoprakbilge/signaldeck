@@ -4,12 +4,12 @@ import BrandLogo from './BrandLogo';
 import { getCryptoLogos, getStockLogos } from '../lib/logos';
 import { formatPct, formatQuote, formatRelativeTime } from '../lib/format';
 
-const Sparkline = React.memo(function Sparkline({ points = [], positive = true, width = 88, height = 26, dark = false }) {
+const Sparkline = React.memo(function Sparkline({ points = [], positive = true, width = 88, height = 26, dark = false, className = 'overflow-visible' }) {
   if (!Array.isArray(points) || points.length < 2) {
     return (
       <div
         style={{ width, height }}
-        className="flex items-center justify-center font-mono text-[8px] opacity-35"
+        className={`flex shrink-0 items-center justify-center font-mono text-[8px] opacity-35 ${className}`}
       >
         —
       </div>
@@ -29,7 +29,7 @@ const Sparkline = React.memo(function Sparkline({ points = [], positive = true, 
   const color = positive ? '#10B981' : '#FF4D1C';
 
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="overflow-visible">
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className={className}>
       <line
         x1={pad}
         y1={height / 2}
@@ -100,7 +100,7 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
 
   return (
     <section
-      className="sd-contain-widget border"
+      className="sd-contain-widget min-w-0 overflow-hidden border"
       style={{
         borderColor: 'var(--sd-rule)',
         backgroundColor: 'var(--sd-surface)'
@@ -108,17 +108,17 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
     >
       {/* Header Rail */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2.5"
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-3.5 sm:py-2.5"
         style={{ borderColor: 'var(--sd-rule-soft)' }}
       >
-        <div className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-          <div>
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.15em]">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" />
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] sm:tracking-[0.15em]">
               Market Telemetry // Stocks &amp; Crypto
             </div>
             <div
-              className="font-mono text-[8.5px] uppercase tracking-[0.1em]"
+              className="font-mono text-[8.5px] uppercase tracking-[0.08em] sm:tracking-[0.1em]"
               style={{ color: 'var(--sd-ink-muted)' }}
             >
               BTC · ETH · SOL · XRP + {stocks.length || 14} Equities (incl. ANT, ALV.DE, SIE.DE, SAP.DE)
@@ -192,7 +192,7 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
       {/* Crypto 4 Hardware Wells */}
       {showCrypto && (
         <div
-          className={`grid grid-cols-2 gap-2.5 p-3 sm:grid-cols-4 ${
+          className={`grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-4 sm:gap-2.5 sm:p-3 ${
             showStocks ? 'border-b' : ''
           }`}
           style={{
@@ -212,15 +212,15 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
                 <div
                   key={c.id}
                   onClick={() => onAskAboutAsset?.(c, 'crypto')}
-                  className={`hw-well relative overflow-hidden p-2.5 ${onAskAboutAsset ? 'cursor-pointer transition hover:border-[#10B981]' : ''}`}
+                  className={`hw-well relative min-w-0 overflow-hidden p-2 sm:p-2.5 ${onAskAboutAsset ? 'cursor-pointer transition hover:border-[#10B981]' : ''}`}
                   title={onAskAboutAsset ? `Click to ask Antigravity about ${c.symbol}` : undefined}
                 >
                   <div
                     className="absolute inset-x-0 top-0 h-[2px]"
                     style={{ backgroundColor: accent }}
                   />
-                  <div className="flex items-center justify-between font-mono text-[9px]">
-                    <span className="flex items-center gap-1.5 font-bold tracking-[0.12em] text-[#F4F1EA]">
+                  <div className="flex items-center justify-between gap-1 font-mono text-[9px]">
+                    <span className="flex min-w-0 items-center gap-1 font-bold tracking-[0.1em] text-[#F4F1EA] sm:gap-1.5 sm:tracking-[0.12em]">
                       <BrandLogo
                         src={logos.primary}
                         fallbackSrc={logos.fallback}
@@ -229,24 +229,31 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
                         size={18}
                         darkBadge={logos.darkBadge}
                       />
-                      {c.symbol}
+                      <span className="truncate">{c.symbol}</span>
                     </span>
                     <span
-                      className={`font-bold tabular-nums ${
+                      className={`shrink-0 font-bold tabular-nums ${
                         pos ? 'text-[#10B981]' : 'text-[#FF4D1C]'
                       }`}
                     >
                       {formatPct(chg)}
                     </span>
                   </div>
-                  <div className="mt-1 font-mono text-[16px] font-bold leading-none tabular-nums text-[#F4F1EA]">
+                  <div className="mt-1 truncate font-mono text-[14px] font-bold leading-none tabular-nums text-[#F4F1EA] sm:text-[16px]">
                     {formatQuote(c.price)}
                   </div>
                   <div className="mt-2 flex items-end justify-between gap-1">
-                    <span className="font-mono text-[8px] uppercase text-[#7D786E]">
+                    <span className="min-w-0 truncate font-mono text-[8px] uppercase text-[#7D786E]">
                       {c.name}
                     </span>
-                    <Sparkline points={c.sparkline} positive={pos} width={64} height={22} dark />
+                    <Sparkline
+                      points={c.sparkline}
+                      positive={pos}
+                      width={64}
+                      height={22}
+                      dark
+                      className="h-[18px] w-[48px] shrink-0 overflow-visible sm:h-[22px] sm:w-[64px]"
+                    />
                   </div>
                 </div>
               );
@@ -257,7 +264,7 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
 
       {/* Tech & EU Equities Broadsheet Quotation Table */}
       {showStocks && (
-        <div className="p-3">
+        <div className="p-2.5 sm:p-3">
           {stocks.length === 0 ? (
             <div className="py-6 text-center font-mono text-[10px]" style={{ color: 'var(--sd-ink-muted)' }}>
               Awaiting tech stock quotes...
@@ -271,11 +278,11 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
                   <div
                     key={s.symbol}
                     onClick={() => onAskAboutAsset?.(s, 'stock')}
-                    className={`flex items-center justify-between gap-2 border-b py-1.5 ${onAskAboutAsset ? 'cursor-pointer transition hover:bg-[var(--sd-surface-hover)]' : ''}`}
+                    className={`flex min-w-0 items-center justify-between gap-2 border-b py-2 sm:py-1.5 ${onAskAboutAsset ? 'cursor-pointer transition hover:bg-[var(--sd-surface-hover)]' : ''}`}
                     style={{ borderColor: 'var(--sd-rule-faint)' }}
                     title={onAskAboutAsset ? `Click to ask Antigravity about ${s.symbol}` : undefined}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                       <BrandLogo
                         src={logos.primary}
                         fallbackSrc={logos.fallback}
@@ -283,35 +290,45 @@ const MarketsTapeWidget = React.memo(function MarketsTapeWidget({ data, onPingMa
                         color="#151412"
                         size={20}
                       />
-                      <span
-                        className="inline-flex w-[54px] shrink-0 justify-center border px-1 py-0.5 font-mono text-[9.5px] font-bold tracking-[0.04em]"
-                        style={{
-                          borderColor: 'var(--sd-rule)',
-                          backgroundColor: 'var(--sd-bg)'
-                        }}
-                      >
-                        {s.symbol}
-                      </span>
-                      <span
-                        className="truncate text-[11.5px] font-medium"
-                        style={{ color: 'var(--sd-ink-secondary)' }}
-                      >
-                        {s.name}
-                      </span>
+                      <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
+                        <span
+                          className="inline-flex w-fit shrink-0 justify-center border px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-[0.04em] sm:w-[54px] sm:px-1"
+                          style={{
+                            borderColor: 'var(--sd-rule)',
+                            backgroundColor: 'var(--sd-bg)'
+                          }}
+                        >
+                          {s.symbol}
+                        </span>
+                        <span
+                          className="mt-0.5 truncate text-[10.5px] font-medium sm:mt-0 sm:text-[11.5px]"
+                          style={{ color: 'var(--sd-ink-secondary)' }}
+                        >
+                          {s.name}
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <Sparkline points={s.sparkline} positive={pos} width={56} height={18} />
-                      <span className="w-[62px] text-right font-mono text-[11px] font-bold tabular-nums">
-                        {formatQuote(s.price, s.currency)}
-                      </span>
-                      <span
-                        className={`w-[52px] text-right font-mono text-[10px] font-bold tabular-nums ${
-                          pos ? 'text-[#059669]' : 'text-[#E11D48]'
-                        }`}
-                      >
-                        {formatPct(chg)}
-                      </span>
+                    <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+                      <Sparkline
+                        points={s.sparkline}
+                        positive={pos}
+                        width={56}
+                        height={18}
+                        className="h-[18px] w-[46px] shrink-0 overflow-visible sm:w-[56px]"
+                      />
+                      <div className="flex min-w-[66px] flex-col items-end leading-tight sm:min-w-0 sm:flex-row sm:items-center sm:gap-2.5">
+                        <span className="text-right font-mono text-[11px] font-bold tabular-nums sm:w-[62px]">
+                          {formatQuote(s.price, s.currency)}
+                        </span>
+                        <span
+                          className={`text-right font-mono text-[9.5px] font-bold tabular-nums sm:w-[52px] sm:text-[10px] ${
+                            pos ? 'text-[#059669]' : 'text-[#E11D48]'
+                          }`}
+                        >
+                          {formatPct(chg)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 );

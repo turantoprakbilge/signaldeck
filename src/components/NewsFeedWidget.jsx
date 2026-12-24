@@ -17,7 +17,7 @@ function NewsThumbnail({ imageUrl, source, url, category }) {
 
   return (
     <div
-      className="relative h-[74px] w-[98px] shrink-0 overflow-hidden border sm:h-[82px] sm:w-[116px]"
+      className="relative h-[64px] w-[82px] shrink-0 overflow-hidden border sm:h-[82px] sm:w-[116px]"
       style={{
         borderColor: 'var(--sd-rule-soft)',
         backgroundColor: 'var(--sd-surface-alt)'
@@ -129,7 +129,7 @@ const NewsFeedWidget = React.memo(function NewsFeedWidget({
         </div>
 
         {/* Underline Tabs */}
-        <div className="flex items-center gap-3 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em]">
+        <div className="flex flex-wrap items-center gap-2.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:gap-3">
           {[
             { id: 'ALL', label: 'ALL' },
             { id: 'MUST', label: `SIGNAL 8+ (${mustCount})` },
@@ -299,7 +299,7 @@ const NewsFeedWidget = React.memo(function NewsFeedWidget({
 
                 {/* Footer Action Strip */}
                 <div
-                  className="mt-3 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.1em]"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 font-mono text-[9px] uppercase tracking-[0.1em]"
                   style={{ color: 'var(--sd-ink-muted)' }}
                 >
                   <span>

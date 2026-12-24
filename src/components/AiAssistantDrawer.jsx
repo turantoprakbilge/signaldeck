@@ -409,7 +409,9 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   const messagesRef = useRef(messages);
   const activeReqRef = useRef('');
   const streamTextRef = useRef('');
-  const rafRef = useRef(0);
+  const streamTimerRef = useRef(0);
+  const streamLastPaintRef = useRef(0);
+  const streamFirstPaintedRef = useRef(false);
   const cancelledRef = useRef(false);
   messagesRef.current = messages;
 
@@ -432,8 +434,34 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
   }, []);
+
+  const scheduleStreamPaint = useCallback(() => {
+    const paint = () => {
+      streamTimerRef.current = 0;
+      streamLastPaintRef.current = performance.now();
+      const stick = isNearBottom();
+      setStreamText(streamTextRef.current);
+      if (stick && scrollRef.current) {
+        requestAnimationFrame(() => {
+          if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        });
+      }
+    };
+    if (!streamFirstPaintedRef.current) {
+      streamFirstPaintedRef.current = true;
+      paint();
+      return;
+    }
+    const wait = Math.max(0, 35 - (performance.now() - streamLastPaintRef.current));
+    if (wait === 0) {
+      if (streamTimerRef.current) { clearTimeout(streamTimerRef.current); streamTimerRef.current = 0; }
+      paint();
+    } else if (!streamTimerRef.current) {
+      streamTimerRef.current = window.setTimeout(paint, wait);
+    }
+  }, [isNearBottom]);
 
   useEffect(() => {
     if (!loading) return;
@@ -453,21 +481,10 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         if (evt.phase) setStreamPhase(evt.phase);
       } else if (evt.event === 'delta' && evt.text) {
         streamTextRef.current += evt.text;
-        if (!rafRef.current) {
-          rafRef.current = requestAnimationFrame(() => {
-            rafRef.current = 0;
-            const stick = isNearBottom();
-            setStreamText(streamTextRef.current);
-            if (stick && scrollRef.current) {
-              requestAnimationFrame(() => {
-                if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-              });
-            }
-          });
-        }
+        scheduleStreamPaint();
       }
     });
-  }, [isNearBottom]);
+  }, [scheduleStreamPaint]);
 
   useEffect(() => {
     const dlg = lightboxRef.current;
@@ -477,9 +494,9 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   }, [lightbox]);
 
   const labelForModel = (id) => {
-    if (!id) return `Default (${aiModelsInfo?.defaultModel || 'gemini-helium-low'})`;
-    const found = (aiModelsInfo?.models || []).find((m) => m.id === id);
-    return found ? found.label : id;
+    const norm = id === 'gemini-api:gemini-4-helium-medium' ? id : 'gemini-helium-medium';
+    const found = (aiModelsInfo?.models || []).find((m) => m.id === norm);
+    return found ? found.label : (norm === 'gemini-api:gemini-4-helium-medium' ? 'Gemini Helium (Medium) · API Backup' : 'Gemini Helium (Medium)');
   };
 
   useEffect(() => {
@@ -572,6 +589,9 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     activeReqRef.current = requestId;
     cancelledRef.current = false;
     streamTextRef.current = '';
+    streamFirstPaintedRef.current = false;
+    streamLastPaintRef.current = 0;
+    if (streamTimerRef.current) { clearTimeout(streamTimerRef.current); streamTimerRef.current = 0; }
     setStreamText('');
     setStreamPhase(webEnabled ? 'Warming & thinking...' : 'Analyzing snapshot...');
     setMessages((prev) => [...prev, userMsg]);
@@ -629,7 +649,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         setError(err?.message || 'Failed querying local Antigravity.');
       }
     } finally {
-      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
+      if (streamTimerRef.current) { clearTimeout(streamTimerRef.current); streamTimerRef.current = 0; }
       activeReqRef.current = '';
       streamTextRef.current = '';
       setStreamText('');
@@ -664,11 +684,15 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
 
   if (!open) return null;
 
+  const isMobileApp =
+    typeof document !== 'undefined' &&
+    ['android', 'ios'].includes(document.documentElement.dataset.platform || '');
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="flex-1 bg-black/45" onClick={onClose} />
       <aside
-        className="sd-contain-widget relative flex h-full w-full max-w-[490px] flex-col border-l-2 shadow-2xl"
+        className="sd-ai-drawer sd-contain-widget relative flex h-[100dvh] max-h-[100dvh] w-full max-w-[490px] flex-col border-l-2 shadow-2xl"
         style={{
           backgroundColor: 'var(--sd-drawer-bg)',
           borderColor: 'var(--sd-rule)',
@@ -685,8 +709,8 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         )}
 
         {/* Matte-Carbon Hardware Header */}
-        <div className="hw-deck flex items-center justify-between border-b border-[#2E2C28] px-4 py-3">
-          <div>
+        <div className="hw-deck flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2C28] px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 animate-led-blink rounded-full bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.85)]" />
               <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.15em] text-[#F4F1EA]">
@@ -750,13 +774,15 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             Model
           </span>
           <select
-            value={selectedModel || ''}
+            value={selectedModel === 'gemini-api:gemini-4-helium-medium' ? selectedModel : 'gemini-helium-medium'}
             onChange={(e) => onChangeModel?.(e.target.value)}
             className="min-w-0 flex-1 cursor-pointer border border-[#35322E] bg-[#171614] px-2 py-1 font-mono text-[10px] font-semibold text-[#F4F1EA] outline-none focus:border-[#FF4D1C]"
-            title="Select local agy.exe model (also used for news summaries & hourly brief)"
+            title="Select Gemini Helium (Medium) or API Backup (also used for news summaries & hourly brief)"
           >
-            <option value="">Default ({aiModelsInfo?.defaultModel || 'gemini-helium-low'})</option>
-            {(aiModelsInfo?.models || []).map((m) => (
+            {(aiModelsInfo?.models?.length ? aiModelsInfo.models : [
+              { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+              { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
+            ]).map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
@@ -765,7 +791,11 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         </div>
 
         {/* Messages Stream */}
-        <div ref={scrollRef} onScroll={() => { stickRef.current = isNearBottom(); }} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        <div
+          ref={scrollRef}
+          onScroll={() => { stickRef.current = isNearBottom(); }}
+          className="sd-ai-scroll flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-4 sm:py-4"
+        >
           {messages.length === 0 && !loading && (
             <div className="space-y-4">
               <div
@@ -872,11 +902,8 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                   <div className="flex shrink-0 items-center gap-2">
                     {m.webEnabled && <Globe className="h-2.5 w-2.5 text-[#10B981]" title="Web & tools enabled" />}
                     {m.durationMs && (
-                      <span
-                        className="tabular-nums"
-                        title={m.firstTokenMs ? `First token: ${(m.firstTokenMs / 1000).toFixed(1)}s` : undefined}
-                      >
-                        {(m.durationMs / 1000).toFixed(1)}s
+                      <span className="tabular-nums">
+                        {(m.durationMs / 1000).toFixed(1)}s{m.firstTokenMs != null ? ` · 1st ${(m.firstTokenMs / 1000).toFixed(1)}s` : ''}
                       </span>
                     )}
                     <button
@@ -943,8 +970,8 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
                 </div>
               </div>
               {streamText ? (
-                <div className="text-[12.5px]">
-                  <SafeMarkdown text={streamText} onOpenImage={setLightbox} />
+                <div className="whitespace-pre-wrap text-[12.5px] leading-[1.5]" style={{ color: 'var(--sd-ink-secondary)', overflowWrap: 'anywhere' }}>
+                  {streamText}
                   <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-[#FF4D1C] align-middle" />
                 </div>
               ) : (
@@ -969,7 +996,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             e.preventDefault();
             sendQuestion(input);
           }}
-          className="border-t p-3"
+          className="sd-ai-composer border-t p-3"
           style={{ borderColor: 'var(--sd-rule)', backgroundColor: 'var(--sd-surface)' }}
         >
           {attachments.length > 0 && (
@@ -1029,30 +1056,41 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
               onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
+                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
                   e.preventDefault();
                   sendQuestion(input);
                 }
               }}
-              placeholder={uploading ? 'Uploading attachment...' : 'Ask anything, search the web, paste an image (Ctrl+V)...'}
-              className="flex-1 resize-none border bg-transparent px-2.5 py-2 text-[12px] outline-none focus:border-[#FF4D1C]"
+              placeholder={
+                uploading
+                  ? 'Uploading attachment...'
+                  : isMobileApp
+                    ? 'Ask about benchmarks, news, markets, or search the web...'
+                    : 'Ask anything, search the web, paste an image (Ctrl+V)...'
+              }
+              className="min-w-0 flex-1 resize-none border bg-transparent px-2.5 py-2 text-[12px] outline-none focus:border-[#FF4D1C]"
               style={{ borderColor: 'var(--sd-rule-soft)' }}
               disabled={loading}
             />
             <button
               type="submit"
               disabled={loading || uploading || (!input.trim() && attachments.length === 0)}
-              className="keycap-orange h-[44px] px-3 font-mono text-[10px] font-bold uppercase tracking-[0.1em]"
+              className="keycap-orange h-[44px] shrink-0 px-3 font-mono text-[10px] font-bold uppercase tracking-[0.1em]"
               title="Send to local Antigravity"
             >
               <Send className="h-3.5 w-3.5" />
             </button>
           </div>
           <div
-            className="mt-1.5 flex items-center justify-between font-mono text-[8.5px] uppercase tracking-[0.1em]"
+            className="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[8.5px] uppercase tracking-[0.1em]"
             style={{ color: 'var(--sd-ink-muted)' }}
           >
-            <span>Full agy.exe · Web + MCP + Images · Ctrl+V paste</span>
-            <span>Ctrl+K · Esc</span>
+            <span>
+              {isMobileApp
+                ? 'Gemini AI · Web Search · Code · URL Context'
+                : 'Full agy.exe · Web + MCP + Images · Ctrl+V paste'}
+            </span>
+            {!isMobileApp && <span>Ctrl+K · Esc</span>}
           </div>
         </form>
       </aside>

@@ -1,0 +1,153 @@
+/* Android / Mobile Responsive & Safe-Area Enhancements for SignalDeck */
+
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+html[data-platform="android"] .sd-desktop-only,
+html[data-platform="ios"] .sd-desktop-only {
+  display: none !important;
+}
+
+.sd-mobile-header-pad {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+.sd-main-scroll {
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 900px) {
+  /* Hide desktop scrollbar gutter on mobile so cards stay edge-to-edge symmetric */
+  ::-webkit-scrollbar {
+    width: 0px;
+    height: 0px;
+    display: none;
+  }
+
+  * {
+    scrollbar-width: none;
+  }
+
+  header.drag-region {
+    padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  }
+
+  .sd-window-controls,
+  .sd-desktop-widgets,
+  .sd-dock-flip-btn,
+  .sd-splitter {
+    display: none !important;
+  }
+
+  .sd-dock-wrap {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    z-index: 45;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background-color: var(--sd-bg);
+  }
+
+  .sd-dock-wrap[data-collapsed="true"] {
+    display: none !important;
+  }
+}
+
+/* Prevent Safari auto-zoom on focus without bloating Android inputs */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 900px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}
+
+html[data-platform="android"] .sd-window-controls,
+html[data-platform="android"] .sd-desktop-widgets,
+html[data-platform="android"] .sd-dock-flip-btn {
+  display: none !important;
+}
+
+html[data-platform="android"] aside {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Smooth fluid chat drawers & scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.sd-ai-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.sd-ai-composer {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (pointer: coarse) {
+  .sd-ai-drawer button,
+  .sd-ai-drawer select,
+  .sd-ai-drawer textarea {
+    min-block-size: 40px;
+  }
+
+  .sd-ai-composer button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+/* Ultra-compact phone landscape (e.g., 667x375, 800x360) */
+@media (max-height: 460px) and (min-width: 520px) {
+  header.drag-region {
+    min-height: 40px !important;
+    padding-top: max(0.2rem, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: 0.2rem !important;
+  }
+
+  header.drag-region > div {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 0.4rem !important;
+  }
+
+  header.drag-region > div > div:last-child {
+    width: auto !important;
+    border-top: 0 !important;
+    padding-top: 0 !important;
+  }
+
+  .sd-nav-rail {
+    padding-top: 0.2rem !important;
+    padding-bottom: 0.2rem !important;
+  }
+
+  .sd-nav-rail button {
+    padding-top: 0.2rem !important;
+    padding-bottom: 0.2rem !important;
+  }
+}

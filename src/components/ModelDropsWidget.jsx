@@ -6,18 +6,32 @@ import { formatContext, formatPrice, formatParams, getOrgColor, openExternal } f
 
 const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openrouter, onAskAboutDrop }) {
   const [tab, setTab] = useState('epoch');
-  const epochDrops = useMemo(() => (epoch?.recentDrops || []).slice(0, 8), [epoch?.recentDrops]);
+  const epochDrops = useMemo(() => (epoch?.recentDrops || []).slice(0, 10), [epoch?.recentDrops]);
   const orDrops = useMemo(
     () =>
       [...(openrouter?.models || [])]
         .sort((a, b) => (b.createdTs || 0) - (a.createdTs || 0))
-        .slice(0, 8),
+        .slice(0, 10),
     [openrouter?.models]
   );
 
+  const latestEpochDate = epoch?.latestDate || epochDrops[0]?.publicationDate || null;
+  const latestOrDate =
+    openrouter?.latestDate || (orDrops[0]?.createdAt ? orDrops[0].createdAt.slice(0, 10) : null);
+  const subtitle =
+    tab === 'epoch'
+      ? `All AI Models · ${latestEpochDate || '—'}`
+      : `Live Catalog · ${latestOrDate || '—'}`;
+  const sourceUrl =
+    tab === 'epoch'
+      ? epoch?.sourceUrl || 'https://epoch.ai/data/ai-models'
+      : openrouter?.sourceUrl || 'https://openrouter.ai/models';
+
+  const safeFirstUrl = (raw) => String(raw || '').match(/https?:\/\/[^\s<>")'\]]+/)?.[0] || '';
+
   return (
     <section
-      className="sd-contain-widget flex h-full flex-col border"
+      className="sd-contain-widget flex h-full min-w-0 flex-col overflow-hidden border"
       style={{
         borderColor: 'var(--sd-rule)',
         backgroundColor: 'var(--sd-surface)'
@@ -25,18 +39,25 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
     >
       {/* Header */}
       <div
-        className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5"
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-3.5 sm:py-2.5"
         style={{ borderColor: 'var(--sd-rule-soft)' }}
       >
         <div>
-          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.15em]">
-            Release Ledger
+          <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.15em]">
+            <span>Release Ledger</span>
+            <button
+              onClick={() => openExternal(sourceUrl)}
+              className="opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
+              title={`Open ${tab === 'epoch' ? 'Epoch AI' : 'OpenRouter'} source`}
+            >
+              <ArrowUpRight className="h-3 w-3" />
+            </button>
           </div>
           <div
             className="font-mono text-[9px] uppercase tracking-[0.1em]"
             style={{ color: 'var(--sd-ink-muted)' }}
           >
-            Recent Frontier Drops
+            {subtitle}
           </div>
         </div>
         <div className="flex gap-1">
@@ -56,11 +77,13 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
       </div>
 
       {/* Ledger Rows */}
-      <div className="flex-1 divide-y px-3.5" style={{ borderColor: 'var(--sd-rule-faint)' }}>
+      <div className="flex-1 divide-y px-2.5 sm:px-3.5" style={{ borderColor: 'var(--sd-rule-faint)' }}>
         {tab === 'epoch' ? (
           epochDrops.map((d) => {
             const color = getOrgColor(d.orgLabel);
             const params = formatParams(d.parameters);
+            const href = safeFirstUrl(d.link);
+            const isLimited = /limited/i.test(d.accessibility || '');
             return (
               <div
                 key={`${d.publicationDate}-${d.model}`}
@@ -90,7 +113,7 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
                     >
                       {d.orgLabel}
                       {params ? ` · ${params}` : ''}
-                      {d.openWeights ? ' · OPEN' : ''}
+                      {d.openWeights ? ' · OPEN' : isLimited ? ' · LIMITED' : ''}
                     </div>
                   </div>
                 </div>
@@ -104,11 +127,11 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
                       <MessageSquare className="h-3 w-3 text-[#10B981]" />
                     </button>
                   )}
-                  {d.link && (
+                  {href && (
                     <button
-                      onClick={() => openExternal(d.link)}
+                      onClick={() => openExternal(href)}
                       className="shrink-0 p-1 opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
-                      title="Open reference"
+                      title={`Open ${href}`}
                     >
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>

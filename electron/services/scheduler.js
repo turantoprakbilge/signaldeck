@@ -33,8 +33,10 @@ class RefreshScheduler {
   }
 
   emitProgress(payload) {
+    const clearStream = payload.phase === 'idle' || payload.phase === 'error';
     this.status = {
       ...this.status,
+      ...(clearStream ? { streamKind: null, streamLabel: '', streamText: '', streamTtftMs: null } : {}),
       ...payload,
       isRefreshing: this.running,
       nextRefreshAt: this.nextRefreshAt
@@ -123,7 +125,7 @@ class RefreshScheduler {
       );
 
       const [benchRes, marketsRes, newsRes, mediaFeedsRes] = await Promise.all([
-        fetchAllBenchmarks((p) => this.emitProgress(p)),
+        fetchAllBenchmarks((p) => this.emitProgress(p), { prevLMArena: cache.benchmarks?.lmarena }),
         fetchAllMarkets((p) => this.emitProgress(p)),
         fetchNews({ limit: 15, skipScrapeIds }, (p) => this.emitProgress(p)),
         fetchYouTubeChannelFeeds(allCh).catch(() => null)

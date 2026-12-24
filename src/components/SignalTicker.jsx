@@ -71,7 +71,7 @@ const SignalTicker = React.memo(function SignalTicker({ aa, lmarena, markets, ne
     if (lm1) {
       out.push({
         key: 'lm-1',
-        tag: 'ARENA #01',
+        tag: lmarena?.defaultBoard === 'styleControl' ? 'ARENA SC #01' : 'ARENA #01',
         text: lm1.model,
         metric: `${lm1.rating} ELO`
       });

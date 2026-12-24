@@ -79,19 +79,39 @@ async function main() {
   });
 
   if (!bench.lmarena || bench.lmarena.totalModels === 0) {
-    throw new Error('LMArena returned zero models!');
+    throw new Error('Arena.ai returned zero models!');
   }
-  console.log(`  LMArena: ${bench.lmarena.totalModels} models (snapshot ${bench.lmarena.snapshotDate})`);
+  if (bench.lmarena.sourceId !== 'lmarena-ai/leaderboard-dataset') {
+    throw new Error(`Unexpected Arena.ai sourceId: ${bench.lmarena.sourceId}`);
+  }
+  if (!bench.lmarena.boards?.styleControl || !bench.lmarena.boards?.raw) {
+    throw new Error('Arena.ai missing styleControl or raw board!');
+  }
+  console.log(
+    `  Arena.ai Official: SC=${bench.lmarena.boards.styleControl.totalModels} models (${bench.lmarena.boards.styleControl.snapshotDate}), RAW=${bench.lmarena.boards.raw.totalModels} models (${bench.lmarena.boards.raw.snapshotDate})`
+  );
+  console.log('    Style Ctrl Top 6:', bench.lmarena.boards.styleControl.models.slice(0, 6).map((m) => `#${m.rank} ${m.model} (${m.rating})`).join(' | '));
+  console.log('    Raw Elo Top 6:   ', bench.lmarena.boards.raw.models.slice(0, 6).map((m) => `#${m.rank} ${m.model} (${m.rating})`).join(' | '));
 
   if (!bench.openrouter || bench.openrouter.totalModels === 0) {
     throw new Error('OpenRouter returned zero models!');
   }
-  console.log(`  OpenRouter: ${bench.openrouter.totalModels} models`);
+  const orAliasLeak = bench.openrouter.models.find((m) => m.id.startsWith('~') || /:batch$/i.test(m.id));
+  if (orAliasLeak) {
+    throw new Error(`OpenRouter alias/variant leak detected: ${orAliasLeak.id}`);
+  }
+  console.log(`  OpenRouter: ${bench.openrouter.totalModels} total (${bench.openrouter.distinctModels} distinct), latest=${bench.openrouter.latestDate}`);
+  console.log('    Newest 6:', bench.openrouter.models.slice(0, 6).map((m) => `${m.createdAt?.slice(5, 10)} ${m.name}`).join(' | '));
 
   if (!bench.epoch || bench.epoch.totalModels === 0) {
     throw new Error('Epoch AI returned zero models!');
   }
-  console.log(`  Epoch AI: ${bench.epoch.totalModels} notable models`);
+  const badEpochLink = bench.epoch.recentDrops.find((d) => d.link && /\s/.test(d.link));
+  if (badEpochLink) {
+    throw new Error(`Epoch AI multi-URL/whitespace link leak on ${badEpochLink.model}: ${badEpochLink.link}`);
+  }
+  console.log(`  Epoch AI: ${bench.epoch.totalModels} models (latest=${bench.epoch.latestDate}, source=${bench.epoch.source})`);
+  console.log('    Newest 6:', bench.epoch.recentDrops.slice(0, 6).map((d) => `${d.publicationDate.slice(5)} ${d.model}`).join(' | '));
 
   // 1b. Live Markets (Crypto + Tech Stocks)
   console.log('\n[1b/4] Fetching live Tech Stocks & Crypto...');

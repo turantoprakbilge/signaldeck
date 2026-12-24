@@ -2,10 +2,11 @@ import React from 'react';
 import { RefreshCw, Radio, MessageSquare } from 'lucide-react';
 import { formatRelativeTime } from '../lib/format';
 
-const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefreshing, onForceBrief, onAskAboutBrief }) {
+const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefreshing, refreshStatus, onForceBrief, onAskAboutBrief }) {
   const headline = brief?.headline || 'Awaiting First Antigravity Dispatch';
   const bullets = brief?.bullets || [];
   const takeaway = brief?.benchmarkTakeaway || '';
+  const showLiveStream = Boolean(isRefreshing && refreshStatus?.streamText);
 
   return (
     <section
@@ -17,7 +18,7 @@ const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefr
         className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2 font-mono text-[9px] uppercase tracking-[0.12em]"
         style={{ borderColor: 'var(--sd-rule-soft)', color: 'var(--sd-ink-muted)' }}
       >
-        <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Radio className="h-3 w-3 shrink-0 text-[#FF4D1C]" />
           <span className="font-bold" style={{ color: 'var(--sd-ink)' }}>
             Hourly Brief
@@ -56,8 +57,35 @@ const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefr
         </div>
       </div>
 
+      {/* Live Streaming Draft Preview while Antigravity writes */}
+      {showLiveStream && (
+        <div
+          className="mb-3 border-l-[3px] border-[#10B981] px-3 py-2"
+          style={{ backgroundColor: 'var(--sd-surface-alt)' }}
+        >
+          <div className="mb-1 flex items-center justify-between font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[#10B981]">
+            <span className="flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 animate-led-blink rounded-full bg-[#10B981]" />
+              Live Stream // {refreshStatus?.streamLabel || (refreshStatus?.streamKind === 'brief' ? 'Hourly Brief' : 'News Summaries')}
+            </span>
+            {refreshStatus?.streamTtftMs != null && (
+              <span style={{ color: 'var(--sd-ink-muted)' }}>
+                1st {(refreshStatus.streamTtftMs / 1000).toFixed(1)}s
+              </span>
+            )}
+          </div>
+          <p
+            className="whitespace-pre-wrap text-[12px] leading-[1.45]"
+            style={{ color: 'var(--sd-ink-secondary)', overflowWrap: 'anywhere' }}
+          >
+            {refreshStatus.streamText}
+            <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-[#FF4D1C] align-middle" />
+          </p>
+        </div>
+      )}
+
       {/* Editorial Display Headline */}
-      <h1 className="font-serif text-[26px] font-bold leading-[1.12] tracking-[-0.02em] sm:text-[30px]">
+      <h1 className="break-words font-serif text-[22px] font-bold leading-[1.14] tracking-[-0.02em] sm:text-[30px] sm:leading-[1.12]">
         {headline}
       </h1>
 

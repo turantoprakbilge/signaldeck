@@ -60,7 +60,10 @@ const isDev = process.argv.includes('--dev') || Boolean(process.env.VITE_DEV_SER
 
 const DIST_INDEX = path.join(__dirname, '..', 'dist', 'index.html');
 const PRELOAD_PATH = path.join(__dirname, 'preload.js');
-const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
+const ICON_ICO_PATH = path.join(__dirname, '..', 'assets', 'icon.ico');
+const ICON_PATH = process.platform === 'win32' && fs.existsSync(ICON_ICO_PATH)
+  ? ICON_ICO_PATH
+  : path.join(__dirname, '..', 'assets', 'icon.png');
 const TRAY_ICON_PATH = path.join(__dirname, '..', 'assets', 'tray.png');
 
 let mainWindow = null;
@@ -259,6 +262,23 @@ function createMainWindow() {
       webviewTag: true
     }
   });
+
+  if (process.platform === 'win32' && typeof mainWindow.setAppDetails === 'function') {
+    const appDir = path.join(__dirname, '..');
+    const vbsPath = path.join(appDir, 'launch.vbs');
+    const relaunchCmd = fs.existsSync(vbsPath)
+      ? `"C:\\Windows\\System32\\wscript.exe" "${vbsPath}"`
+      : `"${process.execPath}" "${appDir}"`;
+    try {
+      mainWindow.setAppDetails({
+        appId: 'com.signaldeck.desktop',
+        appIconPath: fs.existsSync(ICON_ICO_PATH) ? ICON_ICO_PATH : ICON_PATH,
+        appIconIndex: 0,
+        relaunchCommand: relaunchCmd,
+        relaunchDisplayName: 'SignalDeck'
+      });
+    } catch {}
+  }
 
   let shownOnce = false;
   let showFallbackTimer = null;
@@ -674,6 +694,7 @@ function updateTrayMenu(force = false) {
 }
 
 function createTray() {
+  // tray.png (16x16) auto-loads @1.25x (20), @1.5x (24), @2x (32), @2.5x (40), @3x (48) in Electron
   const icon = loadSafeIcon(TRAY_ICON_PATH);
   tray = new Tray(icon);
   tray.setToolTip('SignalDeck — AI Benchmarks & Intelligence');

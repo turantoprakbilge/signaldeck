@@ -10,6 +10,16 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const {
+  AGY_MODEL_ID,
+  API_MODEL_ID,
+  ALLOWED_MODELS,
+  normalizeModel,
+  isApiModel,
+  hasGeminiApiKey,
+  isUserCancelError,
+  runGeminiApi
+} = require('./geminiApiBackup');
 
 const execFileAsync = promisify(execFile);
 
@@ -68,6 +78,7 @@ const EXT_TO_MIME = {
 };
 
 let activeChatChild = null;
+let activeChatAbort = null;
 let chatCancelled = false;
 
 // Persistent warm stream-json worker (Node.js pipes are BOM-free)
@@ -203,10 +214,12 @@ function startChatWorker({ agyPath, model, webEnabled, conversationId, mediaDir 
 }
 
 async function warmChatWorker({ model = '', webEnabled = true, conversationId = '' } = {}) {
+  const normModel = normalizeModel(model);
+  if (isApiModel(normModel)) {
+    return { ok: hasGeminiApiKey(), status: hasGeminiApiKey() ? 'api' : 'unavailable' };
+  }
   const agyPath = await resolveAgyPath();
-  if (!agyPath) return { ok: false, message: 'agy.exe not found' };
-  const cleanModel = String(model || '').trim();
-  const normModel = cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel) ? cleanModel : '';
+  if (!agyPath) return { ok: hasGeminiApiKey(), status: hasGeminiApiKey() ? 'api-fallback' : 'unavailable', message: 'agy.exe not found' };
   const normConv = conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId)) ? String(conversationId) : '';
   const mediaDir = ensureChatMediaDir();
   if (chatWorker?.busy) return { ok: true, status: 'busy' };
@@ -394,6 +407,12 @@ function harvestMediaAndSources(text) {
 
 function cancelActiveChat() {
   let cancelled = false;
+  if (activeChatAbort) {
+    chatCancelled = true;
+    try { activeChatAbort.abort(); } catch {}
+    activeChatAbort = null;
+    cancelled = true;
+  }
   if (chatWorker?.busy) {
     chatCancelled = true;
     killChatWorker();
@@ -539,75 +558,102 @@ async function resolveAgyPath() {
 }
 
 async function listAgyModels() {
-  const defaultModel = readDefaultAgyModel();
   const agyPath = await resolveAgyPath();
-  if (!agyPath) {
-    return { available: false, defaultModel, models: [] };
-  }
-
-  const now = Date.now();
-  if (cachedModels !== null) {
-    const ttl = cachedModels.length > 0 ? POSITIVE_MODELS_TTL_MS : NEGATIVE_CACHE_TTL_MS;
-    if (now - cachedModelsAt < ttl) {
-      return { available: true, defaultModel, models: cachedModels };
-    }
-  }
-  if (inflightListModels) return inflightListModels;
-
-  inflightListModels = (async () => {
-    const models = [];
-    try {
-      const { stdout } = await execFileAsync(agyPath, ['models'], {
-        encoding: 'utf8',
-        timeout: 15000,
-        maxBuffer: 128 * 1024,
-        windowsHide: true
-      });
-      for (const raw of String(stdout || '').split(/\r?\n/)) {
-        const line = raw.trim();
-        const tab = line.indexOf('\t');
-        if (tab <= 0) continue;
-        const id = line.slice(0, tab).trim();
-        const label = line.slice(tab + 1).trim();
-        if (isSafeModelId(id) && label) {
-          models.push({ id, label });
-        }
-      }
-    } catch {
-      // ignore — negative-cached below
-    } finally {
-      inflightListModels = null;
-    }
-    cachedModels = models;
-    cachedModelsAt = Date.now();
-    return { available: true, defaultModel, models };
-  })();
-
-  return inflightListModels;
+  return {
+    available: Boolean(agyPath) || hasGeminiApiKey(),
+    defaultModel: AGY_MODEL_ID,
+    apiBackupAvailable: hasGeminiApiKey(),
+    models: ALLOWED_MODELS
+  };
 }
 
-async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
+function decodeJsonStringPrefix(raw = '') {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '"') return { text: out, closed: true };
+    if (ch !== '\\') { out += ch; continue; }
+    if (i + 1 >= raw.length) return { text: out, closed: false };
+    const nx = raw[++i];
+    if (nx === 'n') out += '\n';
+    else if (nx === 'r') out += '\r';
+    else if (nx === 't') out += '\t';
+    else if (nx === '"' || nx === '\\' || nx === '/') out += nx;
+    else if (nx === 'u') {
+      const hex = raw.slice(i + 1, i + 5);
+      if (hex.length < 4) return { text: out, closed: false };
+      if (/^[0-9a-fA-F]{4}$/.test(hex)) out += String.fromCharCode(parseInt(hex, 16));
+      i += 4;
+    } else out += nx;
+  }
+  return { text: out, closed: false };
+}
+
+function extractReadableStreamPreview(raw = '', fields = ['headline', 'whyItMatters', 'benchmarkTakeaway']) {
+  const s = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '');
+  if (!s) return '';
+  if (!s.startsWith('{') && !s.startsWith('[')) return s;
+  const parts = [];
+  for (const field of fields) {
+    const re = new RegExp(`"${field}"\\s*:\\s*"`, 'g');
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const dec = decodeJsonStringPrefix(s.slice(m.index + m[0].length));
+      if (dec.text.trim()) parts.push(dec.text.trim());
+      if (parts.length >= 4) break;
+    }
+    if (parts.length >= 4) break;
+  }
+  return parts.join('\n• ');
+}
+
+async function runAgyPrompt(prompt, timeoutSec = 120, model = '', onStream = null) {
+  const chosenModel = normalizeModel(model);
+  const runPromptFallback = async (isFallback) => {
+    const out = await runGeminiApi({
+      prompt,
+      timeoutMs: (timeoutSec + 10) * 1000,
+      isFallback,
+      onDelta: typeof onStream === 'function'
+        ? (_delta, full, ttftMs) => {
+            const preview = extractReadableStreamPreview(full);
+            if (preview) {
+              try { onStream({ preview, ttftMs, rawLen: full.length }); } catch {}
+            }
+          }
+        : null
+    });
+    return out.text;
+  };
+
+  if (isApiModel(chosenModel)) {
+    return runPromptFallback(false);
+  }
+
   const agyPath = await resolveAgyPath();
   if (!agyPath) {
+    if (hasGeminiApiKey()) return runPromptFallback(true);
     throw new Error('Local agy.exe not found');
   }
 
-  const args = [];
-  const cleanModel = String(model || '').trim();
-  if (cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel)) {
-    args.push('--model', cleanModel);
-  }
-  args.push(
+  const useStream = typeof onStream === 'function';
+  const args = [
+    '--model', AGY_MODEL_ID,
     '--disable-slash-commands',
     '--output-format',
-    'text',
+    useStream ? 'stream-json' : 'text',
     '--print-timeout',
     `${timeoutSec}s`,
     '-p',
     prompt
-  );
+  ];
 
-  return new Promise((resolve, reject) => {
+  const startedAt = Date.now();
+  let firstTokenMs = null;
+  let lastEmitAt = 0;
+
+  try {
+    return await new Promise((resolve, reject) => {
     const child = spawn(agyPath, args, {
       shell: false,
       windowsHide: true,
@@ -615,10 +661,39 @@ async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
     });
 
     let stdout = '';
+    let stdoutBuf = '';
+    let streamText = '';
+    let resultResponse = null;
     let stderr = '';
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let settled = false;
+
+    const emitThrottled = (force = false) => {
+      if (!useStream) return;
+      const now = Date.now();
+      if (!force && now - lastEmitAt < 40) return;
+      lastEmitAt = now;
+      const preview = extractReadableStreamPreview(streamText);
+      if (preview) {
+        try { onStream({ preview, ttftMs: firstTokenMs, rawLen: streamText.length }); } catch {}
+      }
+    };
+
+    const handleStreamLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed || !trimmed.startsWith('{')) return;
+      let obj;
+      try { obj = JSON.parse(trimmed); } catch { return; }
+      if (obj.event === 'step_update' && obj.step_update?.step_type === 'agent_response' && obj.step_update?.text_delta) {
+        const isFirst = firstTokenMs === null;
+        if (isFirst) firstTokenMs = Date.now() - startedAt;
+        streamText += obj.step_update.text_delta;
+        emitThrottled(isFirst);
+      } else if (obj.event === 'result' && obj.result) {
+        if (typeof obj.result.response === 'string') resultResponse = obj.result.response;
+      }
+    };
 
     const killTimer = setTimeout(() => {
       if (settled) return;
@@ -631,7 +706,17 @@ async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
       if (stdoutBytes >= MAX_STDOUT_BYTES) return;
       const str = chunk.toString('utf8');
       stdoutBytes += chunk.length;
-      stdout += stdoutBytes > MAX_STDOUT_BYTES ? str.slice(0, Math.max(0, MAX_STDOUT_BYTES - (stdoutBytes - chunk.length))) : str;
+      if (!useStream) {
+        stdout += stdoutBytes > MAX_STDOUT_BYTES ? str.slice(0, Math.max(0, MAX_STDOUT_BYTES - (stdoutBytes - chunk.length))) : str;
+        return;
+      }
+      stdoutBuf += str;
+      let nl;
+      while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
+        const line = stdoutBuf.slice(0, nl);
+        stdoutBuf = stdoutBuf.slice(nl + 1);
+        handleStreamLine(line);
+      }
     });
     child.stderr.on('data', (chunk) => {
       if (stderrBytes >= MAX_STDERR_BYTES) return;
@@ -651,12 +736,27 @@ async function runAgyPrompt(prompt, timeoutSec = 120, model = '') {
       if (settled) return;
       settled = true;
       clearTimeout(killTimer);
+      if (useStream) {
+        if (stdoutBuf.trim()) handleStreamLine(stdoutBuf);
+        emitThrottled(true);
+        const finalOut = (resultResponse && resultResponse.trim()) ? resultResponse.trim() : streamText.trim();
+        if (code !== 0 && !finalOut) {
+          return reject(new Error(`agy exited with code ${code}: ${stderr.trim().slice(0, 300)}`));
+        }
+        return resolve(finalOut);
+      }
       if (code !== 0 && !stdout.trim()) {
         return reject(new Error(`agy exited with code ${code}: ${stderr.trim().slice(0, 300)}`));
       }
       resolve(stdout.trim());
     });
   });
+  } catch (err) {
+    if (hasGeminiApiKey() && !isUserCancelError(err)) {
+      return runPromptFallback(true);
+    }
+    throw err;
+  }
 }
 
 function extractJSON(raw) {
@@ -813,7 +913,18 @@ async function summarizeArticles(articles, existingCacheNews = [], onProgress = 
 
     try {
       const prompt = buildBatchPrompt(chunk);
-      const raw = await runAgyPrompt(prompt, 120, model);
+      const raw = await runAgyPrompt(prompt, 120, model, ({ preview, ttftMs }) => {
+        onProgress({
+          phase: 'summarizing',
+          message: `Antigravity summarizing batch ${b + 1}/${totalBatches} (${chunk.length} articles)...`,
+          current: b + 1,
+          total: totalBatches,
+          streamKind: 'news',
+          streamLabel: `Batch ${b + 1}/${totalBatches}`,
+          streamText: preview.slice(0, 520),
+          streamTtftMs: ttftMs
+        });
+      });
       const parsed = extractJSON(raw);
       const map = new Map();
       if (Array.isArray(parsed.summaries)) {
@@ -914,12 +1025,21 @@ async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}, 
     'Artificial Analysis Top 5 (Intelligence Index v5.1):',
     JSON.stringify(topAA),
     speedKing ? `Artificial Analysis Speed Leader: ${speedKing.shortName} at ${speedKing.outputSpeed} tok/s (IQ ${speedKing.intelligenceIndex})` : '',
-    'LMArena Top 3 (Human Elo):',
+    `Arena.ai Official (${benchmarks?.lmarena?.defaultBoard === 'styleControl' ? 'Style Control' : 'Raw'}, ${benchmarks?.lmarena?.snapshotDate || 'n/a'}) Top 3 Elo:`,
     JSON.stringify(topArena)
   ].filter(Boolean).join('\n');
 
   try {
-    const raw = await runAgyPrompt(prompt.slice(0, 9000), 90, model);
+    const raw = await runAgyPrompt(prompt.slice(0, 9000), 90, model, ({ preview, ttftMs }) => {
+      onProgress({
+        phase: 'briefing',
+        message: 'Antigravity drafting Hourly Executive Brief...',
+        streamKind: 'brief',
+        streamLabel: 'Hourly Brief Draft',
+        streamText: preview.slice(0, 620),
+        streamTtftMs: ttftMs
+      });
+    });
     const parsed = extractJSON(raw);
     if (parsed.headline && Array.isArray(parsed.bullets) && parsed.bullets.length > 0) {
       return {
@@ -998,7 +1118,7 @@ function buildScreenSnapshot(cache = {}, screenContext = {}) {
     `Artificial Analysis Top 10 (${aa.meta?.indexVersion || 'v5.1'}):\n${aaTop.join('\n') || 'n/a'}`,
     `AA Top 3 Speed: ${aaSpeed.join(' | ') || 'n/a'}`,
     `AA Top 3 Value: ${aaValue.join(' | ') || 'n/a'}`,
-    `LMArena Top 8 Elo:\n${lmTop.join('\n') || 'n/a'}`,
+    `Arena.ai Official (${cache?.benchmarks?.lmarena?.defaultBoard === 'styleControl' ? 'Style Control' : 'Raw'}, ${cache?.benchmarks?.lmarena?.snapshotDate || 'n/a'}) Top 8 Elo:\n${lmTop.join('\n') || 'n/a'}`,
     `Release Ledger — Epoch AI Recent Drops:\n${epochDrops.join('\n') || 'n/a'}`,
     `Release Ledger — OpenRouter Newest Models:\n${orDrops.join('\n') || 'n/a'}`,
     `Crypto Markets:\n${crypto.join('\n') || 'n/a'}`,
@@ -1284,14 +1404,69 @@ async function askScreenAssistant({
     ].filter(Boolean).join('\n').slice(0, 11500);
   };
 
-  const parsed = await runWarmChatTurn({
-    promptBuilder,
-    model,
-    conversationId,
-    webEnabled,
-    timeoutSec: 180,
-    onEvent
-  });
+  const chosenModel = normalizeModel(model);
+  const runApiAsk = async (isFallback) => {
+    const apiAttachments = validAttachments.map((a) => ({ ...a, path: getSafeMediaPath(a.filename) }));
+    const ac = new AbortController();
+    activeChatAbort = ac;
+    try {
+      const apiOut = await runGeminiApi({
+        prompt: promptBuilder({ isWarmFollowUp: false }),
+        attachments: apiAttachments,
+        history,
+        webEnabled: webEnabled !== false,
+        timeoutMs: 180000,
+        signal: ac.signal,
+        isFallback,
+        onStatus: (phase) => onEvent?.({ event: 'status', phase, conversationId }),
+        onDelta: (delta) => onEvent?.({ event: 'delta', text: delta })
+      });
+      const harvestedApi = harvestMediaAndSources(apiOut.text || '');
+      const mergedSources = [...harvestedApi.sources];
+      for (const gs of apiOut.sources || []) {
+        if (mergedSources.length >= 12) break;
+        if (!mergedSources.some((x) => x.url === gs.url)) mergedSources.push(gs);
+      }
+      return {
+        answer: harvestedApi.text.trim(),
+        images: harvestedApi.images,
+        sources: mergedSources,
+        conversationId: conversationId || '',
+        model: API_MODEL_ID,
+        answeredAt: new Date().toISOString(),
+        durationMs: apiOut.durationMs,
+        firstTokenMs: apiOut.firstTokenMs,
+        warm: true,
+        webEnabled: webEnabled !== false,
+        fallback: isFallback,
+        engine: isFallback ? 'Gemini API (Helium Medium + Tools · fallback)' : 'Gemini API (Helium Medium + Tools)'
+      };
+    } finally {
+      if (activeChatAbort === ac) activeChatAbort = null;
+    }
+  };
+
+  if (isApiModel(chosenModel)) {
+    chatCancelled = false;
+    return runApiAsk(false);
+  }
+
+  let parsed;
+  try {
+    parsed = await runWarmChatTurn({
+      promptBuilder,
+      model: AGY_MODEL_ID,
+      conversationId,
+      webEnabled,
+      timeoutSec: 180,
+      onEvent
+    });
+  } catch (err) {
+    if (!chatCancelled && !isUserCancelError(err) && hasGeminiApiKey()) {
+      return runApiAsk(true);
+    }
+    throw err;
+  }
 
   const harvested = harvestMediaAndSources(parsed.response || '');
   const answer = harvested.text.trim();
@@ -1303,7 +1478,7 @@ async function askScreenAssistant({
     images: harvested.images,
     sources: harvested.sources,
     conversationId: parsed.conversation_id || conversationId || '',
-    model: model && model !== 'default' ? model : readDefaultAgyModel(),
+    model: AGY_MODEL_ID,
     answeredAt: new Date().toISOString(),
     durationMs: parsed.durationMs,
     firstTokenMs: parsed.firstTokenMs,

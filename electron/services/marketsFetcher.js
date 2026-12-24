@@ -171,9 +171,9 @@ async function fetchCrypto() {
   }
 }
 
-function dateKeyNY(unixSec) {
+function dateKeyForTz(unixSec, timeZone = 'America/New_York') {
   try {
-    return new Date(unixSec * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    return new Date(unixSec * 1000).toLocaleDateString('en-CA', { timeZone });
   } catch {
     return new Date(unixSec * 1000).toISOString().slice(0, 10);
   }
@@ -212,13 +212,14 @@ async function fetchSingleStock(entry) {
   const change5d = base5d && base5d > 0 ? round2(((price - base5d) / base5d) * 100) : null;
 
   // 1-day change: prefer distinct meta.previousClose, else last close from prior trading day
+  const exchangeTz = meta.exchangeTimezoneName || 'America/New_York';
   let prevDayClose = null;
   if (metaPrevClose && metaPrevClose > 0 && metaPrevClose !== chartPrevClose) {
     prevDayClose = metaPrevClose;
   } else if (points.length >= 2) {
-    const latestDay = dateKeyNY(points[points.length - 1].ts);
+    const latestDay = dateKeyForTz(points[points.length - 1].ts, exchangeTz);
     for (let i = points.length - 2; i >= 0; i--) {
-      if (dateKeyNY(points[i].ts) !== latestDay) {
+      if (dateKeyForTz(points[i].ts, exchangeTz) !== latestDay) {
         prevDayClose = points[i].close;
         break;
       }

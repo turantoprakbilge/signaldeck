@@ -1,6 +1,12 @@
 import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import './mobile.css';
+import { initSignalDeckMobile } from './lib/mobileBridge';
+import { scheduleDeckUpdateCheck } from './lib/mobileUpdater';
+
+initSignalDeckMobile();
+scheduleDeckUpdateCheck('signaldeck');
 
 const App = lazy(() => import('./App'));
 const FloatingBenchmarksWidget = lazy(() => import('./widgets/FloatingBenchmarksWidget'));

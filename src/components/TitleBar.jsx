@@ -52,14 +52,14 @@ const CountdownReadout = React.memo(function CountdownReadout({ status, refreshI
 
   return (
     <div
-      className="flex items-center gap-2 border px-2.5 py-1"
+      className="flex shrink-0 items-center gap-1.5 border px-2 py-0.5 md:gap-2 md:px-2.5 md:py-1"
       style={{
         borderColor: 'var(--sd-rule-soft)',
         backgroundColor: 'var(--sd-bg)'
       }}
       title={status?.message || 'Next hourly refresh'}
     >
-      <svg width="26" height="26" viewBox="0 0 28 28" className="-rotate-90">
+      <svg viewBox="0 0 28 28" className="h-5 w-5 shrink-0 -rotate-90 md:h-[26px] md:w-[26px]">
         <circle
           cx="14"
           cy="14"
@@ -83,11 +83,11 @@ const CountdownReadout = React.memo(function CountdownReadout({ status, refreshI
         />
       </svg>
       <div className="leading-tight">
-        <div className="font-mono text-[11px] font-semibold tabular-nums">
+        <div className="font-mono text-[10.5px] font-semibold tabular-nums md:text-[11px]">
           {isRefreshing ? 'SYNC' : autoRefreshEnabled ? formatCountdown(status?.nextRefreshAt, nowMs) : 'PAUSED'}
         </div>
         <div
-          className="max-w-[130px] truncate font-mono text-[8.5px] uppercase tracking-[0.1em]"
+          className="max-w-[96px] truncate font-mono text-[8px] uppercase tracking-[0.08em] md:max-w-[130px] md:text-[8.5px] md:tracking-[0.1em]"
           style={{ color: 'var(--sd-ink-muted)' }}
         >
           {isRefreshing ? (status?.phase || 'updating') : `AUTO ${refreshIntervalMinutes || 60}M`}
@@ -152,29 +152,68 @@ const TitleBar = React.memo(function TitleBar({
       onDoubleClick={(e) => {
         if (!e.target.closest('button')) control('maximize');
       }}
-      className="drag-region rule-double-b flex h-[50px] shrink-0 select-none items-center justify-between px-3.5"
+      className="drag-region rule-double-b flex w-full max-w-full shrink-0 select-none flex-col gap-1.5 overflow-hidden px-2.5 py-2 md:h-[50px] md:flex-row md:items-center md:justify-between md:gap-2 md:px-3.5 md:py-0"
       style={{ backgroundColor: 'var(--sd-surface)' }}
     >
-      {/* Masthead Wordmark */}
-      <div className="flex items-center gap-3.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center border border-[#151412] bg-[#FF4D1C] text-[#FAF7F0] shadow-[2px_2px_0_rgba(21,20,18,0.85)]">
-            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+      {/* Row 1 on Mobile / Left Masthead on Desktop */}
+      <div className="flex w-full min-w-0 items-center justify-between gap-2 md:w-auto">
+        <div className="flex min-w-0 items-center gap-2 md:gap-2.5">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#151412] bg-[#FF4D1C] text-[#FAF7F0] shadow-[2px_2px_0_rgba(21,20,18,0.85)] md:h-7 md:w-7">
+            <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 md:h-4 md:w-4" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="10" cy="10" r="3" fill="currentColor" />
               <path d="M10 2v3M10 15v3M2 10h3M15 10h3" strokeLinecap="square" />
             </svg>
           </div>
-          <div className="leading-none">
-            <div className="font-serif text-[20px] font-bold tracking-[-0.02em]">
+          <div className="min-w-0 leading-none">
+            <div className="truncate font-serif text-[18px] font-bold tracking-[-0.02em] md:text-[20px]">
               SignalDeck
             </div>
             <EditionDateBadge lastUpdated={lastUpdated} />
           </div>
         </div>
+
+        {/* Mobile Quick Utility Buttons (Theme, Player, Settings Deck) */}
+        <div className="no-drag flex shrink-0 items-center gap-1.5 md:hidden">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="keycap-btn h-8 w-8 p-0"
+            title={isCarbon ? 'Switch to Broadsheet Paper theme' : 'Switch to Carbon Night Ops theme'}
+            aria-label={isCarbon ? 'Switch to Paper theme' : 'Switch to Carbon theme'}
+          >
+            {isCarbon ? <Sun className="h-3.5 w-3.5 text-[#FF5722]" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+
+          {config?.widgets?.media !== false && (
+            <button
+              type="button"
+              onClick={onToggleDockCollapsed}
+              className={`keycap-btn h-8 w-8 p-0 ${
+                dockOpen ? '!bg-[#151412] !text-[#F4F1EA]' : ''
+              }`}
+              title={dockOpen ? 'Close player' : 'Open media player'}
+              aria-label={dockOpen ? 'Close player' : 'Open media player'}
+            >
+              <span className="h-2 w-2 rounded-full bg-[#FF0033]" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleDrawer}
+            className={`keycap-btn h-8 w-8 p-0 ${
+              drawerOpen ? '!bg-[#151412] !text-[#F4F1EA]' : ''
+            }`}
+            title="Configure widgets & refresh settings"
+            aria-label="Open Control Deck"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
-      {/* Center Analog Dial & Floating Hardware Switches */}
-      <div className="no-drag flex items-center gap-2.5">
+      {/* Row 2 on Mobile / Center-Right Controls on Desktop */}
+      <div className="no-drag flex w-full min-w-0 items-center justify-between gap-1.5 md:w-auto md:justify-end md:gap-2.5">
         <CountdownReadout
           status={status}
           refreshIntervalMinutes={config?.refreshIntervalMinutes}
@@ -183,7 +222,7 @@ const TitleBar = React.memo(function TitleBar({
 
         {/* Floating Desktop Widget LED Switches */}
         <div
-          className="hidden items-center gap-1 border p-0.5 md:flex"
+          className="sd-desktop-widgets hidden items-center gap-1 border p-0.5 md:flex"
           style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)' }}
         >
           <button
@@ -254,20 +293,20 @@ const TitleBar = React.memo(function TitleBar({
           </button>
         </div>
 
-        {/* Theme Switcher: PAPER / CARBON */}
+        {/* Desktop Theme Switcher: PAPER / CARBON */}
         <button
           onClick={onToggleTheme}
-          className="keycap-btn px-2 py-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em]"
+          className="keycap-btn hidden px-2 py-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] md:inline-flex"
           title={isCarbon ? 'Switch to Broadsheet Paper theme' : 'Switch to Carbon Night Ops theme'}
         >
           {isCarbon ? <Sun className="h-3 w-3 text-[#FF5722]" /> : <Moon className="h-3 w-3" />}
           <span className="hidden xl:inline">{isCarbon ? 'PAPER' : 'CARBON'}</span>
         </button>
 
-        {/* Docked Player Quick Controls: Toggle + Flip Left/Right */}
+        {/* Desktop Docked Player Quick Controls: Toggle + Flip Left/Right */}
         {config?.widgets?.media !== false && (
           <div
-            className="flex items-center border"
+            className="hidden items-center border md:flex"
             style={{ borderColor: 'var(--sd-rule)', backgroundColor: 'var(--sd-surface)' }}
           >
             <button
@@ -282,7 +321,7 @@ const TitleBar = React.memo(function TitleBar({
             </button>
             <button
               onClick={onFlipDock}
-              className="border-l px-1.5 py-1.5 opacity-75 transition hover:opacity-100"
+              className="sd-dock-flip-btn border-l px-1.5 py-1.5 opacity-75 transition hover:opacity-100"
               style={{ borderColor: 'var(--sd-rule-soft)' }}
               title={`Shift player dock to ${dockSide === 'right' ? 'Left' : 'Right'}`}
             >
@@ -291,44 +330,47 @@ const TitleBar = React.memo(function TitleBar({
           </div>
         )}
 
-        {/* Local Antigravity AI Copilot Trigger */}
-        <button
-          onClick={onToggleAi}
-          className={`keycap-btn px-2.5 py-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] ${
-            aiOpen ? '!border-[#10B981] !bg-[#151412] !text-[#10B981]' : ''
-          }`}
-          title="Ask local Antigravity about anything on screen (Ctrl+K)"
-        >
-          <MessageSquare className="h-3 w-3 text-[#10B981]" />
-          <span>ASK AGY</span>
-        </button>
+        {/* Primary Action Buttons: ASK AGY + SYNC NOW (single-line, never clips) */}
+        <div className="flex shrink-0 items-center gap-1.5 md:gap-2.5">
+          {/* Local Antigravity AI Copilot Trigger */}
+          <button
+            onClick={onToggleAi}
+            className={`keycap-btn shrink-0 whitespace-nowrap px-2 py-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.08em] md:px-2.5 md:text-[9.5px] md:tracking-[0.12em] ${
+              aiOpen ? '!border-[#10B981] !bg-[#151412] !text-[#10B981]' : ''
+            }`}
+            title="Ask local Antigravity about anything on screen (Ctrl+K)"
+          >
+            <MessageSquare className="h-3 w-3 shrink-0 text-[#10B981]" />
+            <span>ASK AGY</span>
+          </button>
 
-        {/* Primary Refresh Keycap */}
-        <button
-          onClick={onRefresh}
-          disabled={isRefreshing}
-          className="keycap-orange px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em]"
-          title="Refresh Artificial Analysis, LMArena & Antigravity news now"
-        >
-          <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>{isRefreshing ? 'SYNCING' : 'SYNC NOW'}</span>
-        </button>
+          {/* Primary Refresh Keycap */}
+          <button
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            className="keycap-orange shrink-0 whitespace-nowrap px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.08em] md:px-3 md:text-[10px] md:tracking-[0.12em]"
+            title="Refresh Artificial Analysis, LMArena & Antigravity news now"
+          >
+            <RefreshCw className={`h-3 w-3 shrink-0 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'SYNCING' : 'SYNC NOW'}</span>
+          </button>
 
-        {/* Deck / Settings Drawer Button */}
-        <button
-          onClick={onToggleDrawer}
-          className={`keycap-btn px-2.5 py-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] ${
-            drawerOpen ? '!bg-[#151412] !text-[#F4F1EA]' : ''
-          }`}
-          title="Configure widgets & refresh settings"
-        >
-          <SlidersHorizontal className="h-3 w-3" />
-          <span className="hidden sm:inline">DECK</span>
-        </button>
+          {/* Desktop Deck / Settings Drawer Button */}
+          <button
+            onClick={onToggleDrawer}
+            className={`keycap-btn hidden shrink-0 whitespace-nowrap px-2.5 py-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] md:inline-flex ${
+              drawerOpen ? '!bg-[#151412] !text-[#F4F1EA]' : ''
+            }`}
+            title="Configure widgets & refresh settings"
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            <span>DECK</span>
+          </button>
+        </div>
       </div>
 
       {/* Window Controls */}
-      <div className="no-drag flex items-center gap-0.5 pl-2">
+      <div className="sd-window-controls no-drag flex items-center gap-0.5 pl-2">
         <button
           onClick={() => control('toggle-pin')}
           className={`p-1.5 transition hover:opacity-100 ${pinned ? 'text-[#FF4D1C] opacity-100' : 'opacity-50'}`}

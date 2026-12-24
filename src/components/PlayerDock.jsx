@@ -29,6 +29,16 @@ import {
 } from 'lucide-react';
 import { SpotifyMark, YouTubeMusicMark, YouTubeMark } from './ServiceBadges';
 import { ytmExec, mergeMediaState, isLightGoogleUrl } from './player/mediaHelpers';
+import { isNativeMobile } from '../lib/mobileHttp';
+
+function extractMobileEmbedUrl(url) {
+  const s = String(url || '');
+  const v = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  if (v) return `https://www.youtube-nocookie.com/embed/${v[1]}?rel=0&modestbranding=1`;
+  const l = s.match(/[?&]list=([A-Za-z0-9_-]{10,64})/);
+  if (l) return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(l[1])}`;
+  return '';
+}
 
 const SpotifyCratePanel = lazy(() => import('./player/SpotifyCratePanel'));
 const YouTubeFeedPanel = lazy(() => import('./player/YouTubeFeedPanel'));
@@ -100,11 +110,12 @@ const PlayerDock = React.memo(function PlayerDock({
   onRefreshFeeds,
   newsCount = 0
 }) {
+  const isMobile = isNativeMobile();
   const activeTab = mediaCfg.activeTab || 'ytmusic';
   const dockSide = mediaCfg.dockSide === 'left' ? 'left' : 'right';
   const collapsed = Boolean(mediaCfg.collapsed);
   const expanded = Boolean(mediaCfg.expanded);
-  const ytmMode = mediaCfg.ytmMode === 'discover' ? 'discover' : mediaCfg.ytmMode === 'library' ? 'library' : 'app';
+  const ytmMode = mediaCfg.ytmMode === 'discover' ? 'discover' : mediaCfg.ytmMode === 'library' ? 'library' : (isMobile && mediaCfg.ytmMode !== 'app' ? 'discover' : 'app');
   const ytMode = mediaCfg.ytMode === 'app' ? 'app' : 'feed';
   const spotifyMode = mediaCfg.spotifyMode === 'web' ? 'web' : 'embed';
 
@@ -584,7 +595,10 @@ const PlayerDock = React.memo(function PlayerDock({
   const loadIntoYt = useCallback(
     (url, label) => {
       if (!url) return;
-      if (!mountedViews.youtube) {
+      if (isMobile) {
+        setInitialYtUrl(url);
+        setMountedViews((p) => ({ ...p, youtube: true }));
+      } else if (!mountedViews.youtube) {
         setInitialYtUrl(url);
         queuedYtUrlRef.current = null;
         setMountedViews((p) => ({ ...p, youtube: true }));
@@ -596,13 +610,16 @@ const PlayerDock = React.memo(function PlayerDock({
       onUpdateConfig?.({ media: { activeTab: 'youtube', ytMode: 'app', collapsed: false } });
       if (label) flash(`Playing: ${label}`);
     },
-    [mountedViews.youtube, onUpdateConfig, flash]
+    [isMobile, mountedViews.youtube, onUpdateConfig, flash]
   );
 
   const loadIntoYtm = useCallback(
     (url, label) => {
       if (!url) return;
-      if (!mountedViews.ytmusic) {
+      if (isMobile) {
+        setInitialYtmUrl(url);
+        setMountedViews((p) => ({ ...p, ytmusic: true }));
+      } else if (!mountedViews.ytmusic) {
         setInitialYtmUrl(url);
         queuedYtmUrlRef.current = null;
         setMountedViews((p) => ({ ...p, ytmusic: true }));
@@ -614,7 +631,7 @@ const PlayerDock = React.memo(function PlayerDock({
       onUpdateConfig?.({ media: { activeTab: 'ytmusic', ytmMode: 'app', collapsed: false } });
       if (label) flash(`Playing: ${label}`);
     },
-    [mountedViews.ytmusic, onUpdateConfig, flash]
+    [isMobile, mountedViews.ytmusic, onUpdateConfig, flash]
   );
 
   const handleRefreshYtDockFeeds = async () => {
@@ -779,44 +796,52 @@ const PlayerDock = React.memo(function PlayerDock({
             </div>
 
             <div className="flex shrink-0 items-center gap-0.5">
-              <button type="button" onClick={() => setMuted((m) => !m)} className="hw-key flex h-6 w-6 items-center justify-center" title={muted ? 'Unmute' : 'Mute'}>
-                {muted ? <VolumeX className="h-3 w-3 text-[#FF4D1C]" /> : <Volume2 className="h-3 w-3" />}
-              </button>
-              <button type="button" onClick={flipDockSide} className="hw-key flex h-6 w-6 items-center justify-center" title={`Move player to ${dockSide === 'right' ? 'LEFT' : 'RIGHT'}`}>
-                {dockSide === 'right' ? <PanelLeft className="h-3 w-3" /> : <PanelRight className="h-3 w-3" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => onUpdateConfig?.({ media: { expanded: !expanded } })}
-                className={`hw-key flex h-6 w-6 items-center justify-center ${expanded ? '!border-[#FF4D1C] !text-[#FF4D1C]' : ''}`}
-                title={expanded ? 'Standard dock width' : 'Theater wide mode'}
-              >
-                {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-              </button>
-              <button type="button" onClick={() => onUpdateConfig?.({ media: { collapsed: true } })} className="hw-key flex h-6 w-6 items-center justify-center" title="Collapse to slim rail (audio keeps playing)">
-                {dockSide === 'right' ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
-              </button>
+              {!isMobile && (
+                <>
+                  <button type="button" onClick={() => setMuted((m) => !m)} className="hw-key flex h-6 w-6 items-center justify-center" title={muted ? 'Unmute' : 'Mute'}>
+                    {muted ? <VolumeX className="h-3 w-3 text-[#FF4D1C]" /> : <Volume2 className="h-3 w-3" />}
+                  </button>
+                  <button type="button" onClick={flipDockSide} className="hw-key hidden h-6 w-6 items-center justify-center min-[901px]:flex" title={`Move player to ${dockSide === 'right' ? 'LEFT' : 'RIGHT'}`}>
+                    {dockSide === 'right' ? <PanelLeft className="h-3 w-3" /> : <PanelRight className="h-3 w-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateConfig?.({ media: { expanded: !expanded } })}
+                    className={`hw-key hidden h-6 w-6 items-center justify-center min-[901px]:flex ${expanded ? '!border-[#FF4D1C] !text-[#FF4D1C]' : ''}`}
+                    title={expanded ? 'Standard dock width' : 'Theater wide mode'}
+                  >
+                    {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                  </button>
+                  <button type="button" onClick={() => onUpdateConfig?.({ media: { collapsed: true } })} className="hw-key hidden h-6 w-6 items-center justify-center min-[901px]:flex" title="Collapse to slim rail (audio keeps playing)">
+                    {dockSide === 'right' ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-2">
             {activeTab === 'ytmusic' && (
               <>
-                <div className="flex min-w-0 items-center gap-1">
-                  <button type="button" disabled={!canGoBack} onClick={() => navWv('back')} className="hw-key p-1 disabled:opacity-30" title="Back"><ArrowLeft className="h-3 w-3" /></button>
-                  <button type="button" disabled={!canGoFwd} onClick={() => navWv('fwd')} className="hw-key p-1 disabled:opacity-30" title="Forward"><ArrowRight className="h-3 w-3" /></button>
-                  <button type="button" onClick={() => navWv('reload')} className="hw-key p-1" title="Reload"><RotateCw className={`h-3 w-3 ${isLoading ? 'animate-spin' : ''}`} /></button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUpdateConfig?.({ media: { ytmMode: 'app' } });
-                      try { ytmWvRef.current?.loadURL('https://music.youtube.com/'); } catch {}
-                    }}
-                    className="hw-key flex items-center gap-1 px-1.5 py-1 font-mono text-[8.5px] font-bold uppercase"
-                    title="YouTube Music Home"
-                  >
-                    <Home className="h-2.5 w-2.5" />
-                  </button>
+                <div className="flex min-w-0 flex-wrap items-center gap-1">
+                  {!isMobile && (
+                    <>
+                      <button type="button" disabled={!canGoBack} onClick={() => navWv('back')} className="hw-key p-1 disabled:opacity-30" title="Back"><ArrowLeft className="h-3 w-3" /></button>
+                      <button type="button" disabled={!canGoFwd} onClick={() => navWv('fwd')} className="hw-key p-1 disabled:opacity-30" title="Forward"><ArrowRight className="h-3 w-3" /></button>
+                      <button type="button" onClick={() => navWv('reload')} className="hw-key p-1" title="Reload"><RotateCw className={`h-3 w-3 ${isLoading ? 'animate-spin' : ''}`} /></button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateConfig?.({ media: { ytmMode: 'app' } });
+                          try { ytmWvRef.current?.loadURL('https://music.youtube.com/'); } catch {}
+                        }}
+                        className="hw-key flex items-center gap-1 px-1.5 py-1 font-mono text-[8.5px] font-bold uppercase"
+                        title="YouTube Music Home"
+                      >
+                        <Home className="h-2.5 w-2.5" />
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => onUpdateConfig?.({ media: { ytmMode: ytmMode === 'library' ? 'app' : 'library' } })}
@@ -979,33 +1004,75 @@ const PlayerDock = React.memo(function PlayerDock({
         {/* Pure-CSS drag shield toggled via html.sd-resizing — zero React re-renders during drag! */}
         <div className="sd-dock-shield pointer-events-none absolute inset-0 z-40 hidden cursor-col-resize bg-transparent" />
 
-        {/* 1) YOUTUBE MUSIC LIVE WEBVIEW */}
-        {mountedViews.ytmusic && chromeUA && (
+        {/* 1) YOUTUBE MUSIC LIVE WEBVIEW (Desktop) / EMBED + LAUNCH (Android) */}
+        {mountedViews.ytmusic && (isMobile || chromeUA) && (
           <div className={ytmVisible ? 'absolute inset-0 flex flex-col' : 'wv-hidden'}>
-            {ytmInfo.signedIn === false && !ytmInfo.lightBg && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#3A1A20] bg-[#1E1013] px-3 py-1.5">
-                <span className="truncate font-mono text-[9px] text-[#F4D6DC]">
-                  Google blocks embedded login — load your playlists via Library
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onUpdateConfig?.({ media: { ytmMode: 'library' } })}
-                  className="shrink-0 border border-[#FF0033] bg-[#FF0033] px-2 py-0.5 font-mono text-[8.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
-                >
-                  My Library
-                </button>
+            {isMobile ? (
+              <div className="flex flex-1 flex-col bg-[#0D0D0C]">
+                {extractMobileEmbedUrl(initialYtmUrl || ytmInfo.url) ? (
+                  <iframe
+                    src={extractMobileEmbedUrl(initialYtmUrl || ytmInfo.url)}
+                    title="YouTube Music Player"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="aspect-video w-full shrink-0 border-0 bg-black"
+                  />
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                    <YouTubeMusicMark className="h-10 w-10 text-[#FF0033]" />
+                    <div className="font-mono text-[11px] font-bold uppercase text-[#F4F1EA]">YouTube Music Mobile</div>
+                    <p className="max-w-xs font-mono text-[9.5px] leading-relaxed text-[#9E988C]">
+                      Use <strong className="text-[#F4F1EA]">Find</strong> to search songs/playlists and play them right here, or open the full YouTube Music app.
+                    </p>
+                  </div>
+                )}
+                <div className="mt-auto flex flex-wrap items-center justify-center gap-2 border-t border-[#2B2926] bg-[#151513] p-3">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateConfig?.({ media: { ytmMode: 'discover' } })}
+                    className="hw-key flex items-center gap-1.5 px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FF4D6D]"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    Search &amp; Discover
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.signalDeck?.openExternal?.(initialYtmUrl || 'https://music.youtube.com/')}
+                    className="flex items-center gap-1.5 border border-[#FF0033] bg-[#FF0033] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open YT Music
+                  </button>
+                </div>
               </div>
+            ) : (
+              <>
+                {ytmInfo.signedIn === false && !ytmInfo.lightBg && (
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#3A1A20] bg-[#1E1013] px-3 py-1.5">
+                    <span className="truncate font-mono text-[9px] text-[#F4D6DC]">
+                      Google blocks embedded login — load your playlists via Library
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateConfig?.({ media: { ytmMode: 'library' } })}
+                      className="shrink-0 border border-[#FF0033] bg-[#FF0033] px-2 py-0.5 font-mono text-[8.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
+                    >
+                      My Library
+                    </button>
+                  </div>
+                )}
+                <webview
+                  ref={ytmWvRef}
+                  src={initialYtmUrl}
+                  partition="persist:google_media"
+                  useragent={chromeUA}
+                  allowpopups="true"
+                  webpreferences="backgroundThrottling=yes"
+                  className="h-full w-full flex-1"
+                  style={{ backgroundColor: ytmInfo.lightBg ? '#FFFFFF' : '#030303' }}
+                />
+              </>
             )}
-            <webview
-              ref={ytmWvRef}
-              src={initialYtmUrl}
-              partition="persist:google_media"
-              useragent={chromeUA}
-              allowpopups="true"
-              webpreferences="backgroundThrottling=yes"
-              className="h-full w-full flex-1"
-              style={{ backgroundColor: ytmInfo.lightBg ? '#FFFFFF' : '#030303' }}
-            />
           </div>
         )}
 
@@ -1052,56 +1119,98 @@ const PlayerDock = React.memo(function PlayerDock({
           </Suspense>
         )}
 
-        {/* 2b) YOUTUBE FULL LIVE WEBVIEW */}
-        {mountedViews.youtube && chromeUA && (
+        {/* 2b) YOUTUBE FULL LIVE WEBVIEW (Desktop) / EMBED + LAUNCH (Android) */}
+        {mountedViews.youtube && (isMobile || chromeUA) && (
           <div className={ytVisible ? 'absolute inset-0 flex flex-col' : 'wv-hidden'}>
-            {showYtLoginNotice && (
-              <div className="flex shrink-0 flex-col gap-2 border-b border-[#4A251B] bg-[#1C1311] px-3 py-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-mono text-[9px] leading-snug text-[#F4D9D0]">
-                    Google blocks interactive login inside <strong>all</strong> embedded desktop windows (both YouTube &amp; YouTube Music).
-                    {googleAuth.connected ? ' Your Google account is already synced via OAuth in Library.' : ' Playback & search still work directly here without signing in.'}
+            {isMobile ? (
+              <div className="flex flex-1 flex-col bg-[#0F0F0F]">
+                {extractMobileEmbedUrl(initialYtUrl || ytInfo.url) ? (
+                  <iframe
+                    src={extractMobileEmbedUrl(initialYtUrl || ytInfo.url)}
+                    title="YouTube Player"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="aspect-video w-full shrink-0 border-0 bg-black"
+                  />
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                    <YouTubeMark className="h-10 w-10 text-[#FF4D1C]" />
+                    <div className="font-mono text-[11px] font-bold uppercase text-[#F4F1EA]">YouTube Mobile</div>
+                    <p className="max-w-xs font-mono text-[9.5px] leading-relaxed text-[#9E988C]">
+                      Pick any video from <strong className="text-[#F4F1EA]">Feed</strong> or search to embed it right here, or launch the YouTube app.
+                    </p>
                   </div>
-                  <button type="button" onClick={dismissYtLoginNotice} className="shrink-0 text-[#9E8A84] hover:text-white">
-                    ×
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                )}
+                <div className="mt-auto flex flex-wrap items-center justify-center gap-2 border-t border-[#2B2926] bg-[#151513] p-3">
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowYtLoginNotice(false);
-                      window.signalDeck?.launchMediaApp?.('youtube', ytInfo.url || 'https://www.youtube.com/feed/subscriptions', 'app');
-                    }}
-                    className="flex items-center gap-1 border border-[#FF4D1C] bg-[#FF4D1C] px-2 py-1 font-mono text-[8.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
+                    onClick={() => onUpdateConfig?.({ media: { ytMode: 'feed' } })}
+                    className="hw-key flex items-center gap-1.5 px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FF4D1C]"
                   >
-                    <ExternalLink className="h-2.5 w-2.5" />
-                    Open Signed-In YT in Brave
+                    <Compass className="h-3.5 w-3.5" />
+                    Feed &amp; Search
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowYtLoginNotice(false);
-                      openGoogleSignIn();
-                    }}
-                    className="hw-key flex items-center gap-1 px-2 py-1 font-mono text-[8.5px] font-bold uppercase text-[#10B981]"
+                    onClick={() => window.signalDeck?.openExternal?.(initialYtUrl || 'https://www.youtube.com/')}
+                    className="flex items-center gap-1.5 border border-[#FF4D1C] bg-[#FF4D1C] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0]"
                   >
-                    <ListMusic className="h-2.5 w-2.5" />
-                    Sync Playlists (Google OAuth)
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open YouTube
                   </button>
                 </div>
               </div>
+            ) : (
+              <>
+                {showYtLoginNotice && (
+                  <div className="flex shrink-0 flex-col gap-2 border-b border-[#4A251B] bg-[#1C1311] px-3 py-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-mono text-[9px] leading-snug text-[#F4D9D0]">
+                        Google blocks interactive login inside <strong>all</strong> embedded desktop windows (both YouTube &amp; YouTube Music).
+                        {googleAuth.connected ? ' Your Google account is already synced via OAuth in Library.' : ' Playback & search still work directly here without signing in.'}
+                      </div>
+                      <button type="button" onClick={dismissYtLoginNotice} className="shrink-0 text-[#9E8A84] hover:text-white">
+                        ×
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowYtLoginNotice(false);
+                          window.signalDeck?.launchMediaApp?.('youtube', ytInfo.url || 'https://www.youtube.com/feed/subscriptions', 'app');
+                        }}
+                        className="flex items-center gap-1 border border-[#FF4D1C] bg-[#FF4D1C] px-2 py-1 font-mono text-[8.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
+                      >
+                        <ExternalLink className="h-2.5 w-2.5" />
+                        Open Signed-In YT in Brave
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowYtLoginNotice(false);
+                          openGoogleSignIn();
+                        }}
+                        className="hw-key flex items-center gap-1 px-2 py-1 font-mono text-[8.5px] font-bold uppercase text-[#10B981]"
+                      >
+                        <ListMusic className="h-2.5 w-2.5" />
+                        Sync Playlists (Google OAuth)
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <webview
+                  ref={ytWvRef}
+                  src={initialYtUrl}
+                  partition="persist:google_media"
+                  useragent={chromeUA}
+                  allowpopups="true"
+                  webpreferences="backgroundThrottling=yes"
+                  className="h-full w-full flex-1"
+                  style={{ backgroundColor: ytInfo.lightBg ? '#FFFFFF' : '#0F0F0F' }}
+                />
+              </>
             )}
-            <webview
-              ref={ytWvRef}
-              src={initialYtUrl}
-              partition="persist:google_media"
-              useragent={chromeUA}
-              allowpopups="true"
-              webpreferences="backgroundThrottling=yes"
-              className="h-full w-full flex-1"
-              style={{ backgroundColor: ytInfo.lightBg ? '#FFFFFF' : '#0F0F0F' }}
-            />
           </div>
         )}
 
@@ -1118,21 +1227,50 @@ const PlayerDock = React.memo(function PlayerDock({
           </Suspense>
         )}
 
-        {/* 3b) SPOTIFY WEB LIBRARY */}
-        {mountedViews.spotifyWeb && chromeUA && (
+        {/* 3b) SPOTIFY WEB LIBRARY (Desktop) / LAUNCH (Android) */}
+        {mountedViews.spotifyWeb && (isMobile || chromeUA) && (
           <div className={spotWebVisible ? 'absolute inset-0 flex flex-col' : 'wv-hidden'}>
-            <div className="flex items-center justify-between border-b border-[#2B2926] bg-[#161614] px-2.5 py-1 font-mono text-[8.5px] text-[#A39E93]">
-              <span>Full playlist library · Full-track DRM audio requires Spotify app or use YT Music for native playback</span>
-            </div>
-            <webview
-              ref={spotWvRef}
-              src={initialSpotUrl}
-              partition="persist:spotify"
-              useragent={chromeUA}
-              allowpopups="true"
-              webpreferences="backgroundThrottling=yes"
-              className="h-full w-full flex-1 bg-[#121212]"
-            />
+            {isMobile ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[#121212] p-6 text-center">
+                <SpotifyMark className="h-10 w-10 text-[#1DB954]" />
+                <div className="font-mono text-[11px] font-bold uppercase text-[#F4F1EA]">Spotify Mobile Library</div>
+                <p className="max-w-xs font-mono text-[9.5px] leading-relaxed text-[#9E988C]">
+                  Use <strong className="text-[#F4F1EA]">Focus Crate</strong> for embedded playlists, or open Spotify directly for full DRM playback.
+                </p>
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateConfig?.({ media: { spotifyMode: 'embed' } })}
+                    className="hw-key px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#1DB954]"
+                  >
+                    Focus Crate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.signalDeck?.openExternal?.('https://open.spotify.com/')}
+                    className="flex items-center gap-1.5 border border-[#1DB954] bg-[#1DB954] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#0E0E0D]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open Spotify
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between border-b border-[#2B2926] bg-[#161614] px-2.5 py-1 font-mono text-[8.5px] text-[#A39E93]">
+                  <span>Full playlist library · Full-track DRM audio requires Spotify app or use YT Music for native playback</span>
+                </div>
+                <webview
+                  ref={spotWvRef}
+                  src={initialSpotUrl}
+                  partition="persist:spotify"
+                  useragent={chromeUA}
+                  allowpopups="true"
+                  webpreferences="backgroundThrottling=yes"
+                  className="h-full w-full flex-1 bg-[#121212]"
+                />
+              </>
+            )}
           </div>
         )}
 

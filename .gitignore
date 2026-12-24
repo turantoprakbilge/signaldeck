@@ -10,3 +10,14 @@ data/
 client_secret*.json
 .DS_Store
 Thumbs.db
+
+# Android release signing & build artifacts
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*.apk
+*.aab
+android/app/build/
+android/.gradle/
+android/local.properties

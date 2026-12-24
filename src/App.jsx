@@ -39,7 +39,7 @@ function deepEqual(a, b) {
 
 const DEFAULT_CONFIG = {
   theme: 'broadsheet',
-  aiModel: '',
+  aiModel: 'gemini-helium-medium',
   workspaceView: 'cockpit',
   refreshIntervalMinutes: 60,
   autoRefreshEnabled: true,
@@ -81,11 +81,11 @@ const DEFAULT_CONFIG = {
 };
 
 const WORKSPACE_TABS = [
-  { id: 'cockpit', label: 'Cockpit', icon: LayoutGrid },
-  { id: 'benchmarks', label: 'Benchmarks', icon: Cpu },
-  { id: 'markets', label: 'Markets', icon: TrendingUp },
-  { id: 'news', label: 'News Desk', icon: Newspaper },
-  { id: 'radar', label: 'TV Radar', icon: Tv }
+  { id: 'cockpit', label: 'Cockpit', shortLabel: 'Cockpit', icon: LayoutGrid },
+  { id: 'benchmarks', label: 'Benchmarks', shortLabel: 'Bench', icon: Cpu },
+  { id: 'markets', label: 'Markets', shortLabel: 'Markets', icon: TrendingUp },
+  { id: 'news', label: 'News Desk', shortLabel: 'News', icon: Newspaper },
+  { id: 'radar', label: 'TV Radar', shortLabel: 'Radar', icon: Tv }
 ];
 
 export default function App() {
@@ -96,7 +96,13 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const [pendingAiPrompt, setPendingAiPrompt] = useState(null);
   const [pendingYoutubeUrl, setPendingYoutubeUrl] = useState(null);
-  const [aiModelsInfo, setAiModelsInfo] = useState({ defaultModel: 'Orchestrator', models: [] });
+  const [aiModelsInfo, setAiModelsInfo] = useState({
+    defaultModel: 'gemini-helium-medium',
+    models: [
+      { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+      { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
+    ]
+  });
   const [mediaMeta, setMediaMeta] = useState(null);
   const [mediaPresets, setMediaPresets] = useState({ spotifyPresets: [], ytMusicStations: [], youtubeChannels: [] });
   const [mediaFeeds, setMediaFeeds] = useState({ videos: [], fetchedAt: null });
@@ -334,7 +340,7 @@ export default function App() {
   }, []);
   const handleAskAboutArenaModel = useCallback((m) => {
     setAiOpen(true);
-    setPendingAiPrompt(`Compare LMArena #${m.rank} "${m.model}" (${m.orgLabel}, ${m.rating.toFixed(1)} Elo) against the Artificial Analysis Top 10 on screen.`);
+    setPendingAiPrompt(`Compare Arena.ai (${m.boardLabel || 'Style Ctrl'}, ${m.snapshotDate || 'latest'}) #${m.rank} "${m.model}" (${m.orgLabel}, ${m.rating.toFixed(1)} Elo) against the Artificial Analysis Top 10 on screen.`);
   }, []);
   const handleAskAboutDrop = useCallback((drop, source) => {
     setAiOpen(true);
@@ -419,7 +425,7 @@ export default function App() {
     : `${savedDockWidth}px`;
 
   return (
-    <div className="sd-canvas flex h-screen w-screen flex-col overflow-hidden">
+    <div className="sd-canvas flex h-full w-full max-w-full flex-col overflow-hidden">
       <TitleBar
         status={status}
         config={config}
@@ -448,10 +454,10 @@ export default function App() {
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Sleek View Navigation Rail */}
           <div
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3.5 py-1.5"
+            className="sd-nav-rail flex shrink-0 flex-col gap-1.5 border-b px-2 py-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-3.5"
             style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}
           >
-            <div className="flex items-center gap-1">
+            <div className="grid w-full grid-cols-5 gap-1 sm:flex sm:w-auto sm:items-center sm:gap-1">
               {WORKSPACE_TABS.map((t) => {
                 const Icon = t.icon;
                 const active = view === t.id;
@@ -460,33 +466,34 @@ export default function App() {
                     key={t.id}
                     type="button"
                     onClick={() => handleUpdateConfig({ workspaceView: t.id })}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.1em] transition ${
+                    className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 font-mono text-[8px] font-bold uppercase tracking-[0.06em] transition sm:flex-row sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-[9.5px] sm:tracking-[0.1em] ${
                       active
                         ? 'border border-[#151412] bg-[#FF4D1C] text-[#FAF7F0] shadow-[0_2px_0_rgba(21,20,18,0.55)]'
                         : 'border border-transparent opacity-65 hover:border-[var(--sd-rule-soft)] hover:opacity-100'
                     }`}
                   >
-                    <Icon className="h-3 w-3" />
-                    <span>{t.label}</span>
+                    <Icon className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3" />
+                    <span className="max-w-full truncate sm:hidden">{t.shortLabel}</span>
+                    <span className="hidden sm:inline">{t.label}</span>
                   </button>
                 );
               })}
             </div>
 
             {status?.isRefreshing ? (
-              <div className="flex items-center gap-2 border border-[#151412] bg-[#FF4D1C] px-2.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0]">
-                <span className="h-1.5 w-1.5 animate-led-blink rounded-full bg-[#FAF7F0]" />
-                <span>{status.message || 'Syncing...'}</span>
+              <div className="flex items-center justify-center gap-2 border border-[#151412] bg-[#FF4D1C] px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0] sm:text-[9.5px]">
+                <span className="h-1.5 w-1.5 shrink-0 animate-led-blink rounded-full bg-[#FAF7F0]" />
+                <span className="truncate">{status.message || 'Syncing...'}</span>
               </div>
             ) : (
-              <div className="hidden font-mono text-[9px] uppercase tracking-[0.12em] sm:block" style={{ color: 'var(--sd-ink-muted)' }}>
+              <div className="hidden font-mono text-[9px] uppercase tracking-[0.12em] lg:block" style={{ color: 'var(--sd-ink-muted)' }}>
                 {aa?.top10Intelligence?.length || 0} Models · {(markets?.crypto?.length || 0) + (markets?.stocks?.length || 0)} Assets · {news.length} Briefs · {(mediaFeeds?.videos || []).length} Videos
               </div>
             )}
           </div>
 
           {/* Independently Scrollable Full-Width Workspace Body */}
-          <main className="sd-main-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
+          <main className="sd-main-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-2.5 sm:px-3.5 sm:py-3">
             {view === 'cockpit' && (
               <div className={`grid w-full grid-cols-1 gap-4 ${showBenchCol && showNewsCol ? '2xl:grid-cols-12' : ''}`}>
                 {showBenchCol && (
@@ -520,6 +527,7 @@ export default function App() {
                         brief={data?.hourlyBrief}
                         stats={data?.stats}
                         isRefreshing={status?.isRefreshing}
+                        refreshStatus={status}
                         onForceBrief={handleForceBrief}
                         onAskAboutBrief={handleAskAboutBrief}
                       />
@@ -563,6 +571,7 @@ export default function App() {
                     brief={data?.hourlyBrief}
                     stats={data?.stats}
                     isRefreshing={status?.isRefreshing}
+                    refreshStatus={status}
                     onForceBrief={handleForceBrief}
                     onAskAboutBrief={handleAskAboutBrief}
                   />
@@ -611,20 +620,35 @@ export default function App() {
         {showDock && (
           <div
             ref={dockWrapRef}
-            className="h-full shrink-0 overflow-hidden"
+            data-collapsed={dockCollapsed ? 'true' : 'false'}
+            className="sd-dock-wrap flex h-full shrink-0 flex-col overflow-hidden"
             style={{ width: dockStyleWidth }}
           >
-            <PlayerDock
-              mediaCfg={config?.media}
-              presets={mediaPresets}
-              onUpdateConfig={handleUpdateConfig}
-              onAskAboutMedia={handleAskAboutMedia}
-              pendingYoutubeUrl={pendingYoutubeUrl}
-              onClearPendingYoutubeUrl={handleClearPendingYoutubeUrl}
-              mediaFeeds={mediaFeeds}
-              onRefreshFeeds={handleRefreshMediaFeeds}
-              newsCount={news.length}
-            />
+            {!dockCollapsed && (
+              <div className="hidden max-[900px]:flex shrink-0 items-center justify-between border-b px-3 py-2" style={{ borderColor: 'var(--sd-rule)', backgroundColor: 'var(--sd-surface)' }}>
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]">TP-1 Media Studio</span>
+                <button
+                  type="button"
+                  onClick={handleToggleDockCollapsed}
+                  className="keycap-btn px-2.5 py-1 font-mono text-[10px] font-bold uppercase"
+                >
+                  Close
+                </button>
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <PlayerDock
+                mediaCfg={config?.media}
+                presets={mediaPresets}
+                onUpdateConfig={handleUpdateConfig}
+                onAskAboutMedia={handleAskAboutMedia}
+                pendingYoutubeUrl={pendingYoutubeUrl}
+                onClearPendingYoutubeUrl={handleClearPendingYoutubeUrl}
+                mediaFeeds={mediaFeeds}
+                onRefreshFeeds={handleRefreshMediaFeeds}
+                newsCount={news.length}
+              />
+            </div>
           </div>
         )}
       </div>

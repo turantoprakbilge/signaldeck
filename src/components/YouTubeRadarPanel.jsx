@@ -114,7 +114,7 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
   };
 
   return (
-    <div className="hw-deck space-y-3 p-4">
+    <div className="hw-deck min-w-0 space-y-3 overflow-hidden p-2.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2B2926] pb-3">
         <div>
           <div className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#F4F1EA]">
@@ -167,7 +167,7 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
             </button>
           )}
         </div>
-        <button type="submit" disabled={ytBusy} className="hw-key-active flex items-center gap-1.5 px-4 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em]">
+        <button type="submit" disabled={ytBusy} className="hw-key-active flex shrink-0 items-center gap-1.5 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] sm:px-4">
           <Search className="h-3.5 w-3.5" />
           {ytBusy ? '...' : 'SEARCH'}
         </button>
@@ -180,7 +180,7 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
             value={channelInput}
             onChange={(e) => setChannelInput(e.target.value)}
             placeholder="@mkbhd or https://www.youtube.com/@channel"
-            className="min-w-[220px] flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10.5px] text-[#F4F1EA] outline-none focus:border-[#10B981]"
+            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10.5px] text-[#F4F1EA] outline-none focus:border-[#10B981] sm:min-w-[220px]"
           />
           <select value={channelCat} onChange={(e) => setChannelCat(e.target.value)} className="border border-[#35322E] bg-[#0B0B0A] px-2 py-1.5 font-mono text-[10px] text-[#F4F1EA]">
             <option value="MY SUBS">MY SUBS</option>

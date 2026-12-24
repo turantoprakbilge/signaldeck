@@ -1,5 +1,7 @@
-import React from 'react';
-import { X, Sun, Moon, Bell, BellOff, Clock } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, Sun, Moon, Bell, BellOff, Clock, KeyRound } from 'lucide-react';
+import { isNativeMobile } from '../lib/mobileHttp';
+import { getMobileAiSettings, saveMobileAiSettings } from '../lib/mobileBridge';
 
 const IN_APP_WIDGETS = [
   { id: 'media', label: 'TP-1 Sound & Vision Deck', desc: 'Spotify, YouTube Music, YouTube & Live SMTC' },
@@ -20,13 +22,15 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
   onToggleInApp,
   onToggleFloating,
   onUpdateConfig,
-  aiModelsInfo = { defaultModel: 'Orchestrator', models: [] }
+  aiModelsInfo = { defaultModel: 'gemini-helium-low', models: [] }
 }) {
   if (!open) return null;
 
   const w = config?.widgets || {};
   const fw = config?.floatingWidgets || {};
   const isCarbon = config?.theme === 'carbon';
+  const [aiSettings, setAiSettings] = useState(() => (typeof getMobileAiSettings === 'function' ? getMobileAiSettings() : { geminiApiKey: '', aiProxyUrl: '' }));
+  const showMobileAi = typeof isNativeMobile === 'function' && isNativeMobile();
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -94,7 +98,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
           </div>
 
           {/* Player Dock Placement */}
-          <div>
+          <div className="sd-desktop-only">
             <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
               Docked Player Side
             </div>
@@ -120,7 +124,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
           </div>
 
           {/* Floating Desktop Widgets */}
-          <div>
+          <div className="sd-desktop-only">
             <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
               Floating Desktop Widgets
             </div>
@@ -223,10 +227,10 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
           {/* Local AI Model (agy.exe) */}
           <div>
             <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
-              AI Model // agy.exe
+              {showMobileAi ? 'AI Model // Gemini API' : 'AI Model // agy.exe'}
             </div>
             <select
-              value={config?.aiModel || ''}
+              value={config?.aiModel === 'gemini-api:gemini-4-helium-medium' ? config.aiModel : 'gemini-helium-medium'}
               onChange={(e) => onUpdateConfig({ aiModel: e.target.value })}
               className="w-full cursor-pointer border px-2.5 py-2 font-mono text-[10.5px] font-semibold outline-none focus:border-[#FF4D1C]"
               style={{
@@ -236,13 +240,48 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
               }}
               title="Used for Ask AGY copilot, news summarization, and hourly brief"
             >
-              <option value="">Default ({aiModelsInfo?.defaultModel || 'Orchestrator'})</option>
-              {(aiModelsInfo?.models || []).map((m) => (
+              {(aiModelsInfo?.models?.length ? aiModelsInfo.models : [
+                { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+                { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
+              ]).map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
             </select>
+            {showMobileAi && (
+              <div className="mt-2.5 space-y-2 border p-2.5" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
+                <div className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
+                  <KeyRound className="h-3 w-3 text-[#10B981]" />
+                  <span>AI Connection (Optional)</span>
+                </div>
+                <input
+                  type="url"
+                  value={aiSettings.aiProxyUrl || ''}
+                  onChange={(e) => {
+                    const next = saveMobileAiSettings({ aiProxyUrl: e.target.value });
+                    setAiSettings(next);
+                  }}
+                  placeholder="Cloudflare AI Proxy URL (https://...)"
+                  className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
+                  style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
+                />
+                <input
+                  type="password"
+                  value={aiSettings.geminiApiKey || ''}
+                  onChange={(e) => {
+                    const next = saveMobileAiSettings({ geminiApiKey: e.target.value });
+                    setAiSettings(next);
+                  }}
+                  placeholder="Or Gemini API Key (AIza...)"
+                  className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
+                  style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
+                />
+                <div className="font-mono text-[8.5px] leading-snug" style={{ color: 'var(--sd-ink-muted)' }}>
+                  Stored only on this device. Leave empty to use live benchmarks, markets &amp; news keylessly.
+                </div>
+              </div>
+            )}
             <div className="mt-1 font-mono text-[8.5px] uppercase tracking-[0.08em]" style={{ color: 'var(--sd-ink-muted)' }}>
               Applies to Ask AGY, summaries &amp; hourly brief
             </div>
