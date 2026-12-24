@@ -12,8 +12,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { shell, safeStorage } = require('electron');
 
-const AUTH_PATH = path.join(__dirname, '..', '..', 'data', 'google-auth.json');
-const LIB_CACHE_PATH = path.join(__dirname, '..', '..', 'data', 'google-library.json');
+const DATA_DIR = process.env.SIGNALDECK_DATA_DIR
+  ? path.resolve(process.env.SIGNALDECK_DATA_DIR)
+  : path.join(__dirname, '..', '..', 'data');
+const AUTH_PATH = path.join(DATA_DIR, 'google-auth.json');
+const LIB_CACHE_PATH = path.join(DATA_DIR, 'google-library.json');
 const SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 
 let activeServer = null;
@@ -37,6 +40,7 @@ function encryptSecret(plain) {
       return 'enc:' + safeStorage.encryptString(String(plain)).toString('base64');
     }
   } catch {}
+  console.warn('[googleOAuth] safeStorage encryption unavailable; falling back to base64 encoding.');
   return 'raw:' + Buffer.from(String(plain), 'utf8').toString('base64');
 }
 

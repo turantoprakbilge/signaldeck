@@ -367,7 +367,19 @@ function loadConfig() {
 
 function saveConfig(patch) {
   const current = loadConfig();
-  configMem = deepMerge(current, patch || {});
+  const merged = deepMerge(current, patch || {});
+  const ri = Number(merged.refreshIntervalMinutes);
+  merged.refreshIntervalMinutes = Number.isFinite(ri) ? Math.min(1440, Math.max(5, Math.round(ri))) : (current.refreshIntervalMinutes || 60);
+  if (merged.floatingWidgets && typeof merged.floatingWidgets === 'object') {
+    for (const k of Object.keys(merged.floatingWidgets)) {
+      const fw = merged.floatingWidgets[k];
+      if (fw && fw.opacity !== undefined) {
+        const op = Number(fw.opacity);
+        fw.opacity = Number.isFinite(op) ? Math.min(1, Math.max(0.4, op)) : 0.96;
+      }
+    }
+  }
+  configMem = merged;
   scheduleConfigFlush(150);
   return configMem;
 }

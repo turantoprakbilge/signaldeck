@@ -676,10 +676,6 @@ async function openMediaPopout({ videoId, listId, title = 'SignalDeck Theater', 
   pipView.webContents.loadURL(embedPageUrl).catch(() => {});
 
   pipWindow.on('resize', layoutPipView);
-  pipWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
   pipWindow.on('closed', () => {
     if (pipView) {
       try {

@@ -29,12 +29,13 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
   onUpdateConfig,
   aiModelsInfo = { defaultModel: 'gemini-helium-low', models: [] }
 }) {
+  const [aiSettings, setAiSettings] = useState(() => (typeof getMobileAiSettings === 'function' ? getMobileAiSettings() : { geminiApiKey: '', aiProxyUrl: '' }));
+
   if (!open) return null;
 
   const w = config?.widgets || {};
   const fw = config?.floatingWidgets || {};
   const isCarbon = config?.theme === 'carbon';
-  const [aiSettings, setAiSettings] = useState(() => (typeof getMobileAiSettings === 'function' ? getMobileAiSettings() : { geminiApiKey: '', aiProxyUrl: '' }));
   const showMobileAi = typeof isNativeMobile === 'function' && isNativeMobile();
   const modelOptions = aiModelsInfo?.models?.length ? aiModelsInfo.models : FALLBACK_AI_MODELS;
   const selectModelValue = modelOptions.some((m) => m.id === config?.aiModel)

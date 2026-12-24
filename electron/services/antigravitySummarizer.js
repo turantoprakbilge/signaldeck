@@ -4,7 +4,7 @@
  * strictly extracts JSON, and gracefully falls back per article on errors.
  */
 
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const { promisify } = require('util');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -83,8 +83,14 @@ let activeChatChild = null;
 let activeChatAbort = null;
 let chatCancelled = false;
 
-// Persistent warm stream-json worker (Node.js pipes are BOM-free)
-let chatWorker = null; // { child, stdoutBuf, waitInit, initDone, initError, convId, model, webEnabled, mediaDir, turnCount, busy, onLine }
+// Persistent warm agy acp JSON-RPC 2.0 daemon (Node.js raw UTF-8 Buffer writes = zero BOM)
+let acpDaemon = null;
+let acpInitPromise = null;
+let activeAcpTurn = null; // { sessionId, mode, onEvent, onDelta, cancelled }
+let spareSession = null; // { sessionId, model, mode, cwd, createdAt }
+let spareWarmPromise = null;
+let loadedAcpSessions = new Map(); // sessionId -> { model, mode, cwd }
+let rpcIdSeq = 1;
 
 function formatToolPhase(toolName) {
   const t = String(toolName || '').toLowerCase();
@@ -95,151 +101,245 @@ function formatToolPhase(toolName) {
   if (t.includes('write_file') || t.includes('edit_file')) return 'Writing file...';
   if (t.includes('invoke_subagent') || t.includes('image')) return 'Generating / delegating...';
   if (t.includes('run_command')) return 'Running command...';
-  return `Running ${toolName}...`;
+  return `Running ${String(toolName).slice(0, 48)}...`;
 }
 
-function killChatWorker() {
-  if (!chatWorker) return;
-  const w = chatWorker;
-  chatWorker = null;
-  if (w.child) {
-    killProcessTree(w.child);
+function killProcessTreeSync(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 4000
+      });
+      return;
+    } catch {}
   }
-  w.onLine = null;
-  w.resolveInit?.();
+  try { child.kill('SIGTERM'); } catch {}
 }
 
-function isChatWorkerAlive(w) {
-  return Boolean(w && w.child && !w.child.killed && w.child.exitCode === null);
+function writeUtf8Line(child, obj) {
+  if (!child?.stdin || child.stdin.destroyed || !child.stdin.writable) {
+    throw new Error('agy acp stdin unavailable.');
+  }
+  child.stdin.write(Buffer.from(JSON.stringify(obj) + '\n', 'utf8'));
 }
 
-function needsWorkerRestart({ model, webEnabled, conversationId, mediaDir }) {
-  if (!isChatWorkerAlive(chatWorker)) return true;
-  if (String(chatWorker.model || '') !== String(model || '')) return true;
-  if (Boolean(chatWorker.webEnabled) !== Boolean(webEnabled)) return true;
-  if (String(chatWorker.mediaDir || '') !== String(mediaDir || '')) return true;
-  if (!conversationId) return chatWorker.turnCount > 0;
-  return String(chatWorker.convId || '') !== String(conversationId);
+function isDaemonAlive(d) {
+  return Boolean(d && d.child && !d.child.killed && d.child.exitCode === null);
 }
 
-function startChatWorker({ agyPath, model, webEnabled, conversationId, mediaDir }) {
-  killChatWorker();
-  const args = [];
-  const cleanModel = String(model || '').trim();
-  if (cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel)) {
-    args.push('--model', cleanModel);
+function destroyAcpDaemon(sync = false) {
+  const d = acpDaemon;
+  acpDaemon = null;
+  acpInitPromise = null;
+  spareSession = null;
+  loadedAcpSessions.clear();
+  if (!d) return;
+  for (const [, p] of d.pending) {
+    clearTimeout(p.timer);
+    p.reject(new Error('agy acp closed.'));
   }
-  if (webEnabled !== false) {
-    args.push('--mode', 'auto');
-  }
-  args.push(
-    '--input-format', 'stream-json',
-    '--output-format', 'stream-json',
-    '--disable-slash-commands',
-    '--add-dir', mediaDir
-  );
-  if (conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId))) {
-    args.push('--conversation', String(conversationId));
-  }
+  d.pending.clear();
+  try { d.child.stdin?.end(); } catch {}
+  if (sync) killProcessTreeSync(d.child);
+  else killProcessTree(d.child);
+}
 
-  const child = spawn(agyPath, args, {
-    shell: false,
-    windowsHide: true,
-    stdio: ['pipe', 'pipe', 'pipe']
+function acpRpc(d, method, params, timeoutMs = 30000) {
+  const id = rpcIdSeq++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      d.pending.delete(id);
+      reject(new Error(`agy acp ${method} timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
+    d.pending.set(id, { resolve, reject, timer });
+    try {
+      writeUtf8Line(d.child, { jsonrpc: '2.0', id, method, params });
+    } catch (err) {
+      d.pending.delete(id);
+      clearTimeout(timer);
+      reject(err);
+    }
   });
+}
 
-  const w = {
-    child,
-    stdoutBuf: '',
-    initDone: false,
-    initError: null,
-    convId: conversationId || '',
-    model: cleanModel && cleanModel !== 'default' ? cleanModel : '',
-    webEnabled: webEnabled !== false,
-    mediaDir,
-    turnCount: 0,
-    busy: false,
-    pendingLines: [],
-    onLine: null,
-    waitInit: null,
-    resolveInit: null
-  };
-  w.waitInit = new Promise((resolve) => { w.resolveInit = resolve; });
+function handleAcpPermission(d, msg) {
+  const options = Array.isArray(msg.params?.options) ? msg.params.options : [];
+  const mode = activeAcpTurn?.mode || 'plan';
+  const targetKind = mode === 'auto' ? 'allow_once' : 'reject_once';
+  const match = options.find((o) => o?.kind === targetKind)
+    || (mode === 'auto'
+      ? options.find((o) => /allow/i.test(String(o?.kind || o?.optionId || '')))
+      : options.find((o) => /reject|deny/i.test(String(o?.kind || o?.optionId || ''))));
+  const result = match?.optionId
+    ? { outcome: { outcome: 'selected', optionId: match.optionId } }
+    : { outcome: { outcome: 'cancelled' } };
+  try {
+    writeUtf8Line(d.child, { jsonrpc: '2.0', id: msg.id, result });
+  } catch {}
+}
 
-  const handleLine = (line) => {
-    const trimmed = String(line || '').trim();
-    if (!trimmed) return;
-    if (!w.initDone) {
-      try {
-        const obj = JSON.parse(trimmed);
-        if (obj.event === 'init') {
-          if (obj.conversation_id) w.convId = obj.conversation_id;
-          w.initDone = true;
-          w.resolveInit?.();
-          return;
+async function ensureAcpDaemon(agyPath) {
+  if (isDaemonAlive(acpDaemon) && acpDaemon.initialized) return acpDaemon;
+  if (acpInitPromise) return acpInitPromise;
+
+  acpInitPromise = (async () => {
+    const child = spawn(agyPath, ['acp'], {
+      shell: false,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+    const d = {
+      child,
+      stdoutBuf: '',
+      initialized: false,
+      pending: new Map()
+    };
+    const failPending = (err) => {
+      for (const [, p] of d.pending) {
+        clearTimeout(p.timer);
+        p.reject(err);
+      }
+      d.pending.clear();
+    };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      d.stdoutBuf += chunk;
+      let nl;
+      while ((nl = d.stdoutBuf.indexOf('\n')) >= 0) {
+        const line = d.stdoutBuf.slice(0, nl).trim();
+        d.stdoutBuf = d.stdoutBuf.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try { msg = JSON.parse(line); } catch { continue; }
+        if (msg.id != null && !msg.method) {
+          const p = d.pending.get(msg.id);
+          if (p) {
+            d.pending.delete(msg.id);
+            clearTimeout(p.timer);
+            if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+            else p.resolve(msg.result);
+          }
+        } else if (msg.method === 'session/update') {
+          const sid = msg.params?.sessionId;
+          const u = msg.params?.update || {};
+          if (activeAcpTurn && (!sid || sid === activeAcpTurn.sessionId)) {
+            if (u.sessionUpdate === 'agent_message_chunk') {
+              const txt = typeof u.content?.text === 'string'
+                ? u.content.text
+                : (typeof u.content === 'string' ? u.content : '');
+              if (txt) activeAcpTurn.onDelta?.(txt);
+            } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+              const toolName = u.title || u.toolName || u.name || u.kind || '';
+              if (toolName) {
+                activeAcpTurn.onEvent?.({
+                  event: 'status',
+                  phase: formatToolPhase(toolName),
+                  tool: String(toolName).slice(0, 64),
+                  conversationId: activeAcpTurn.sessionId
+                });
+              }
+            }
+          }
+        } else if (msg.id != null && msg.method) {
+          if (msg.method === 'session/request_permission') {
+            handleAcpPermission(d, msg);
+          } else {
+            try {
+              writeUtf8Line(d.child, { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } });
+            } catch {}
+          }
         }
-      } catch {}
-    }
-    if (w.onLine) w.onLine(trimmed);
-    else w.pendingLines.push(trimmed);
-  };
+      }
+    });
+    child.stderr.on('data', () => {});
+    child.on('error', (err) => {
+      failPending(err);
+      if (acpDaemon === d) {
+        acpDaemon = null;
+        acpInitPromise = null;
+        spareSession = null;
+        loadedAcpSessions.clear();
+      }
+    });
+    child.on('close', () => {
+      failPending(new Error(chatCancelled ? 'Request cancelled.' : 'agy acp exited unexpectedly.'));
+      if (acpDaemon === d) {
+        acpDaemon = null;
+        acpInitPromise = null;
+        spareSession = null;
+        loadedAcpSessions.clear();
+      }
+    });
 
-  child.stdout.on('data', (chunk) => {
-    w.stdoutBuf += chunk.toString('utf8');
-    let nl;
-    while ((nl = w.stdoutBuf.indexOf('\n')) >= 0) {
-      const line = w.stdoutBuf.slice(0, nl);
-      w.stdoutBuf = w.stdoutBuf.slice(nl + 1);
-      handleLine(line);
-    }
-  });
-  child.stderr.on('data', () => {});
-  child.on('error', (err) => {
-    w.initError = err.message;
-    w.initDone = true;
-    w.resolveInit?.();
-    if (w.onLine) w.onLine(null, err);
-    if (chatWorker === w) chatWorker = null;
-  });
-  child.on('close', () => {
-    if (w.stdoutBuf.trim()) {
-      const tail = w.stdoutBuf;
-      w.stdoutBuf = '';
-      handleLine(tail);
-    }
-    if (!w.initDone) {
-      w.initError = 'agy.exe exited before initializing.';
-      w.initDone = true;
-      w.resolveInit?.();
-    }
-    if (w.onLine) w.onLine(null);
-    if (chatWorker === w) chatWorker = null;
+    acpDaemon = d;
+    await acpRpc(d, 'initialize', { protocolVersion: 1, clientCapabilities: {} }, 15000);
+    d.initialized = true;
+    return d;
+  })().catch((err) => {
+    destroyAcpDaemon(false);
+    throw err;
+  }).finally(() => {
+    acpInitPromise = null;
   });
 
-  chatWorker = w;
-  return w;
+  return acpInitPromise;
 }
 
-async function warmChatWorker({ model = '', webEnabled = true, conversationId = '' } = {}) {
+async function configureAcpSession(d, sessionId, model, mode, cwd) {
+  const prev = loadedAcpSessions.get(sessionId);
+  if (!prev || prev.model !== model) {
+    await acpRpc(d, 'session/set_model', { sessionId, modelId: model }, 15000);
+  }
+  if (!prev || prev.mode !== mode) {
+    await acpRpc(d, 'session/set_mode', { sessionId, modeId: mode }, 15000);
+  }
+  loadedAcpSessions.set(sessionId, { model, mode, cwd: cwd || prev?.cwd || CHAT_MEDIA_DIR });
+}
+
+function warmSpareAcpSession({ agyPath, model = AGY_MODEL_ID, webEnabled = true }) {
+  const mode = webEnabled !== false ? 'auto' : 'plan';
+  const cwd = ensureChatMediaDir();
+  if (spareSession && spareSession.model === model && spareSession.mode === mode && spareSession.cwd === cwd) return;
+  if (spareWarmPromise) return;
+  spareWarmPromise = (async () => {
+    const d = await ensureAcpDaemon(agyPath);
+    if (activeAcpTurn) return;
+    const res = await acpRpc(d, 'session/new', { cwd, mcpServers: [] }, 25000);
+    const sid = res?.sessionId;
+    if (!sid) return;
+    await configureAcpSession(d, sid, model, mode, cwd);
+    spareSession = { sessionId: sid, model, mode, cwd, createdAt: Date.now() };
+  })().catch(() => {}).finally(() => {
+    spareWarmPromise = null;
+  });
+}
+
+async function warmChatWorker({ model = '', webEnabled = true } = {}) {
   const normModel = normalizeModel(model);
   if (isApiModel(normModel)) {
     return { ok: hasGeminiApiKey(), status: hasGeminiApiKey() ? 'api' : 'unavailable' };
   }
   const agyPath = await resolveAgyPath();
   if (!agyPath) return { ok: hasGeminiApiKey(), status: hasGeminiApiKey() ? 'api-fallback' : 'unavailable', message: 'agy.exe not found' };
-  const normConv = conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId)) ? String(conversationId) : '';
-  const mediaDir = ensureChatMediaDir();
-  if (chatWorker?.busy) return { ok: true, status: 'busy' };
-  if (!needsWorkerRestart({ model: normModel, webEnabled: webEnabled !== false, conversationId: normConv, mediaDir })) {
-    return { ok: true, status: chatWorker.initDone ? 'warm' : 'warming', conversationId: chatWorker.convId };
+  if (activeAcpTurn) return { ok: true, status: 'busy', transport: 'acp' };
+  const mode = webEnabled !== false ? 'auto' : 'plan';
+  if (isDaemonAlive(acpDaemon) && spareSession?.model === normModel && spareSession?.mode === mode) {
+    return { ok: true, status: 'warm', transport: 'acp' };
   }
-  startChatWorker({ agyPath, model: normModel, webEnabled: webEnabled !== false, conversationId: normConv, mediaDir });
-  return { ok: true, status: 'warming' };
+  warmSpareAcpSession({ agyPath, model: normModel, webEnabled: webEnabled !== false });
+  return { ok: true, status: 'warming', transport: 'acp' };
 }
 
 function shutdownChatWorker() {
   cancelActiveChat();
-  killChatWorker();
+  if (activeChatChild?.pid) {
+    killProcessTreeSync(activeChatChild);
+    activeChatChild = null;
+  }
+  destroyAcpDaemon(true);
 }
 
 function ensureChatMediaDir() {
@@ -420,9 +520,16 @@ function cancelActiveChat() {
     activeChatAbort = null;
     cancelled = true;
   }
-  if (chatWorker?.busy) {
+  if (activeAcpTurn && isDaemonAlive(acpDaemon)) {
     chatCancelled = true;
-    killChatWorker();
+    activeAcpTurn.cancelled = true;
+    try {
+      writeUtf8Line(acpDaemon.child, {
+        jsonrpc: '2.0',
+        method: 'session/cancel',
+        params: { sessionId: activeAcpTurn.sessionId }
+      });
+    } catch {}
     cancelled = true;
   }
   if (activeChatChild) {
@@ -1259,120 +1366,98 @@ async function runWarmChatTurn({ promptBuilder, model = '', conversationId = '',
     throw new Error('Local agy.exe not found');
   }
   const mediaDir = ensureChatMediaDir();
-  const cleanModel = String(model || '').trim();
-  const normModel = cleanModel && cleanModel !== 'default' && isSafeModelId(cleanModel) ? cleanModel : '';
+  const normModel = normalizeModel(model);
   const normConv = conversationId && /^[a-zA-Z0-9-]{8,64}$/.test(String(conversationId)) ? String(conversationId) : '';
   const web = webEnabled !== false;
+  const mode = web ? 'auto' : 'plan';
 
-  if (chatWorker?.busy) {
+  if (activeAcpTurn || activeChatChild) {
     throw new Error('Antigravity is already answering a request. Click Stop first.');
   }
 
   chatCancelled = false;
-  let w = chatWorker;
-  if (needsWorkerRestart({ model: normModel, webEnabled: web, conversationId: normConv, mediaDir })) {
-    onEvent?.({ event: 'status', phase: 'Starting local engine...' });
-    w = startChatWorker({ agyPath, model: normModel, webEnabled: web, conversationId: normConv, mediaDir });
-  }
-  const wasWarm = Boolean(w.initDone);
-  w.busy = true;
   const startedAt = Date.now();
   let firstTokenMs = null;
+  let textBuf = '';
+  let returnedConv = normConv;
+  let wasWarm = false;
 
   try {
-    if (!w.initDone) {
-      onEvent?.({ event: 'status', phase: 'Warming Antigravity engine...' });
-      await Promise.race([
-        w.waitInit,
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out initializing local agy.exe worker.')), 20000))
-      ]);
-      if (w.initError) throw new Error(w.initError);
-      if (chatCancelled || !isChatWorkerAlive(w)) throw new Error('Request cancelled.');
+    let d;
+    try {
+      wasWarm = Boolean(isDaemonAlive(acpDaemon) && acpDaemon.initialized);
+      if (!wasWarm) onEvent?.({ event: 'status', phase: 'Starting local ACP engine...' });
+      d = await ensureAcpDaemon(agyPath);
+    } catch {
+      // Transparent fallback to CLI one-shot -p --output-format json
+      onEvent?.({ event: 'status', phase: 'Falling back to CLI mode...' });
+      const cliPrompt = promptBuilder({ isWarmFollowUp: Boolean(normConv), conversationId: normConv });
+      const cliRes = await runAgyChat({ prompt: cliPrompt, model: normModel, conversationId: normConv, webEnabled: web, timeoutSec });
+      return {
+        response: cliRes.response || '',
+        conversation_id: cliRes.conversation_id || normConv,
+        durationMs: Date.now() - startedAt,
+        firstTokenMs: null,
+        warm: false,
+        transport: 'cli-fallback'
+      };
     }
 
-    const isWarmFollowUp = w.turnCount > 0 && Boolean(w.convId);
-    const prompt = promptBuilder({ isWarmFollowUp, conversationId: w.convId });
-    const msg = JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } }) + '\n';
-
-    let textBuf = '';
-    let returnedConv = w.convId || normConv;
-    let finalResponse = null;
-
-    await new Promise((resolve, reject) => {
-      let settled = false;
-      const done = (fn, val) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        w.onLine = null;
-        fn(val);
-      };
-
-      const timer = setTimeout(() => {
-        killChatWorker();
-        done(reject, new Error(`Antigravity timed out after ${timeoutSec}s`));
-      }, timeoutSec * 1000);
-
-      const processLine = (line, err) => {
-        if (err) return done(reject, err);
-        if (line === null) {
-          if (chatCancelled) return done(reject, new Error('Request cancelled.'));
-          return done(reject, new Error('Local agy.exe worker stopped unexpectedly.'));
-        }
-        let obj;
-        try { obj = JSON.parse(line); } catch { return; }
-        if (obj.event === 'step_update' && obj.step_update) {
-          const su = obj.step_update;
-          if (su.conversation_id) returnedConv = su.conversation_id;
-          if (su.step_type === 'tool' && su.state === 'ACTIVE') {
-            onEvent?.({ event: 'status', phase: formatToolPhase(su.tool_name), tool: su.tool_name, conversationId: returnedConv });
-          } else if (su.step_type === 'agent_response' && su.text_delta) {
-            if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
-            textBuf += su.text_delta;
-            onEvent?.({ event: 'delta', text: su.text_delta });
-          }
-        } else if (obj.event === 'result' && obj.result) {
-          const r = obj.result;
-          if (r.conversation_id) returnedConv = r.conversation_id;
-          if (String(r.status || '').toUpperCase() === 'ERROR' || r.error) {
-            return done(reject, new Error(r.error || 'Local Antigravity returned an error.'));
-          }
-          finalResponse = r.response || '';
-          return done(resolve);
-        }
-      };
-
-      w.onLine = processLine;
-      while (w.pendingLines.length && !settled) {
-        processLine(w.pendingLines.shift());
+    let isWarmFollowUp = false;
+    let sessionId = '';
+    if (normConv) {
+      sessionId = normConv;
+      if (!loadedAcpSessions.has(sessionId)) {
+        onEvent?.({ event: 'status', phase: 'Loading conversation...' });
+        await acpRpc(d, 'session/load', { sessionId, cwd: mediaDir, mcpServers: [] }, 20000);
       }
-      if (!settled) {
-        try {
-          w.child.stdin.write(msg, 'utf8');
-        } catch (writeErr) {
-          return done(reject, writeErr);
-        }
-        onEvent?.({ event: 'status', phase: 'Thinking...', conversationId: returnedConv });
-      }
-    });
+      await configureAcpSession(d, sessionId, normModel, mode, mediaDir);
+      isWarmFollowUp = true;
+    } else if (spareSession && spareSession.model === normModel && spareSession.mode === mode && spareSession.cwd === mediaDir) {
+      sessionId = spareSession.sessionId;
+      spareSession = null;
+      wasWarm = true;
+    } else {
+      onEvent?.({ event: 'status', phase: 'Creating session...' });
+      const ns = await acpRpc(d, 'session/new', { cwd: mediaDir, mcpServers: [] }, 25000);
+      sessionId = ns?.sessionId;
+      if (!sessionId) throw new Error('agy acp returned no sessionId.');
+      await configureAcpSession(d, sessionId, normModel, mode, mediaDir);
+    }
 
-    if (chatWorker === w) {
-      w.convId = returnedConv;
-      w.turnCount += 1;
+    returnedConv = sessionId;
+    activeAcpTurn = {
+      sessionId,
+      mode,
+      cancelled: false,
+      onEvent,
+      onDelta: (delta) => {
+        if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
+        textBuf += delta;
+        onEvent?.({ event: 'delta', text: delta });
+      }
+    };
+    onEvent?.({ event: 'status', phase: 'Thinking...', conversationId: returnedConv });
+
+    const prompt = promptBuilder({ isWarmFollowUp, conversationId: sessionId });
+    await acpRpc(d, 'session/prompt', { sessionId, prompt: [{ type: 'text', text: prompt }] }, timeoutSec * 1000);
+    if (chatCancelled || activeAcpTurn?.cancelled) {
+      throw new Error('Request cancelled.');
     }
 
     return {
-      response: (finalResponse && finalResponse.trim()) ? finalResponse : textBuf,
+      response: textBuf,
       conversation_id: returnedConv,
       durationMs: Date.now() - startedAt,
       firstTokenMs,
-      warm: wasWarm
+      warm: wasWarm,
+      transport: 'acp'
     };
-  } catch (err) {
-    if (chatWorker === w) killChatWorker();
-    throw err;
   } finally {
-    w.busy = false;
+    activeAcpTurn = null;
+    if (!normConv && isDaemonAlive(acpDaemon) && acpDaemon.initialized && !spareSession) {
+      warmSpareAcpSession({ agyPath, model: normModel, webEnabled: web });
+    }
   }
 }
 
