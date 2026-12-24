@@ -46,16 +46,32 @@ jobs:
           iconutil -c icns build/icon.iconset -o build/icon.icns
           rm -rf build/icon.iconset
 
-      - name: Build macOS DMG & ZIP (arm64 + x64)
+      - name: Package macOS apps (arm64 + x64)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx --yes electron-builder@26.0.12 --mac --config electron-builder.yml --publish never
+        run: npx --yes electron-builder@26.0.12 --mac dir --arm64 --x64 --config electron-builder.yml --publish never
 
-      - name: Verify codesign & smoke test arm64 app
+      - name: Ad-hoc codesign, verify, smoke test & build DMG/ZIP
         run: |
-          APP="release-mac/mac-arm64/SignalDeck.app"
-          codesign --verify --deep --strict "$APP"
-          "$APP/Contents/MacOS/SignalDeck" --smoke-test
+          VERSION=$(node -p "require('./package.json').version")
+          for ENTRY in "arm64:release-mac/mac-arm64/SignalDeck.app" "x64:release-mac/mac/SignalDeck.app"; do
+            ARCH="${ENTRY%%:*}"
+            APP="${ENTRY#*:}"
+            xattr -cr "$APP"
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep --strict "$APP"
+            if [ "$ARCH" = "arm64" ]; then
+              "$APP/Contents/MacOS/SignalDeck" --smoke-test
+            fi
+            STAGE="release-mac/dmg-${ARCH}"
+            rm -rf "$STAGE"
+            mkdir -p "$STAGE"
+            cp -R "$APP" "$STAGE/"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "SignalDeck ${VERSION}" -srcfolder "$STAGE" -ov -format UDZO "release-mac/SignalDeck-v${VERSION}-mac-${ARCH}.dmg" >/dev/null
+            (cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent "SignalDeck.app" "../SignalDeck-v${VERSION}-mac-${ARCH}.zip")
+            rm -rf "$STAGE"
+          done
 
       - name: Generate SHA-256 checksums
         run: |
