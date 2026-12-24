@@ -2,15 +2,19 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const AGY_MODEL_ID = 'gemini-helium-medium';
+const AGY_MODEL_ID = 'gemini-helium-low';
+const AGY_MEDIUM_MODEL_ID = 'gemini-helium-medium';
 const API_MODEL_ID = 'gemini-api:gemini-4-helium-medium';
 const API_ENDPOINT_MODEL = 'gemini-4-helium';
 const API_THINKING_LEVEL = 'medium';
 
 const ALLOWED_MODELS = [
-  { id: AGY_MODEL_ID, label: 'Gemini Helium (Medium)' },
+  { id: AGY_MODEL_ID, label: 'Gemini Helium (Low)' },
+  { id: AGY_MEDIUM_MODEL_ID, label: 'Gemini Helium (Medium)' },
   { id: API_MODEL_ID, label: 'Gemini Helium (Medium) · API Backup' }
 ];
+
+const ALLOWED_MODEL_IDS = new Set(ALLOWED_MODELS.map((m) => m.id));
 
 const TEXT_EXTS = new Set([
   '.txt', '.md', '.csv', '.json', '.log', '.xml', '.yaml', '.yml',
@@ -21,7 +25,8 @@ let cachedRegKey = null;
 let cachedRegChecked = false;
 
 function normalizeModel(id) {
-  return String(id || '').trim().toLowerCase() === API_MODEL_ID ? API_MODEL_ID : AGY_MODEL_ID;
+  const norm = String(id || '').trim().toLowerCase();
+  return ALLOWED_MODEL_IDS.has(norm) ? norm : AGY_MODEL_ID;
 }
 
 function isApiModel(id) {
@@ -249,6 +254,7 @@ async function runGeminiApi({
 
 module.exports = {
   AGY_MODEL_ID,
+  AGY_MEDIUM_MODEL_ID,
   API_MODEL_ID,
   API_ENDPOINT_MODEL,
   ALLOWED_MODELS,

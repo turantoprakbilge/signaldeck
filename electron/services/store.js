@@ -9,7 +9,7 @@ const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
 const DEFAULT_CONFIG = {
   theme: 'broadsheet',
-  aiModel: '',
+  aiModel: 'gemini-helium-low',
   workspaceView: 'cockpit',
   refreshIntervalMinutes: 60,
   autoRefreshEnabled: true,

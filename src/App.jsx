@@ -40,7 +40,7 @@ function deepEqual(a, b) {
 
 const DEFAULT_CONFIG = {
   theme: 'broadsheet',
-  aiModel: 'gemini-helium-medium',
+  aiModel: 'gemini-helium-low',
   workspaceView: 'cockpit',
   refreshIntervalMinutes: 60,
   autoRefreshEnabled: true,
@@ -104,8 +104,9 @@ export default function App() {
   const [pendingAiPrompt, setPendingAiPrompt] = useState(null);
   const [pendingYoutubeUrl, setPendingYoutubeUrl] = useState(null);
   const [aiModelsInfo, setAiModelsInfo] = useState({
-    defaultModel: 'gemini-helium-medium',
+    defaultModel: 'gemini-helium-low',
     models: [
+      { id: 'gemini-helium-low', label: 'Gemini Helium (Low)' },
       { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
       { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
     ]

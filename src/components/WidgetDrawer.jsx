@@ -14,6 +14,11 @@ const IN_APP_WIDGETS = [
 ];
 
 const INTERVALS = [30, 60, 120, 360];
+const FALLBACK_AI_MODELS = [
+  { id: 'gemini-helium-low', label: 'Gemini Helium (Low)' },
+  { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+  { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
+];
 
 const WidgetDrawer = React.memo(function WidgetDrawer({
   open,
@@ -31,6 +36,12 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
   const isCarbon = config?.theme === 'carbon';
   const [aiSettings, setAiSettings] = useState(() => (typeof getMobileAiSettings === 'function' ? getMobileAiSettings() : { geminiApiKey: '', aiProxyUrl: '' }));
   const showMobileAi = typeof isNativeMobile === 'function' && isNativeMobile();
+  const modelOptions = aiModelsInfo?.models?.length ? aiModelsInfo.models : FALLBACK_AI_MODELS;
+  const selectModelValue = modelOptions.some((m) => m.id === config?.aiModel)
+    ? config.aiModel
+    : (aiModelsInfo?.defaultModel && modelOptions.some((m) => m.id === aiModelsInfo.defaultModel)
+        ? aiModelsInfo.defaultModel
+        : modelOptions[0]?.id || 'gemini-helium-low');
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -230,7 +241,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
               {showMobileAi ? 'AI Model // Gemini API' : 'AI Model // agy.exe'}
             </div>
             <select
-              value={config?.aiModel === 'gemini-api:gemini-4-helium-medium' ? config.aiModel : 'gemini-helium-medium'}
+              value={selectModelValue}
               onChange={(e) => onUpdateConfig({ aiModel: e.target.value })}
               className="w-full cursor-pointer border px-2.5 py-2 font-mono text-[10.5px] font-semibold outline-none focus:border-[#FF4D1C]"
               style={{
@@ -240,10 +251,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
               }}
               title="Used for Ask AGY copilot, news summarization, and hourly brief"
             >
-              {(aiModelsInfo?.models?.length ? aiModelsInfo.models : [
-                { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
-                { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
-              ]).map((m) => (
+              {modelOptions.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>

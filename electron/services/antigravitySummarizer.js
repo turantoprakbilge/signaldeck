@@ -668,7 +668,7 @@ async function runAgyPrompt(prompt, timeoutSec = 120, model = '', onStream = nul
 
   const useStream = typeof onStream === 'function';
   const args = [
-    '--model', AGY_MODEL_ID,
+    '--model', chosenModel,
     '--disable-slash-commands',
     '--output-format',
     useStream ? 'stream-json' : 'text',
@@ -1485,7 +1485,7 @@ async function askScreenAssistant({
   try {
     parsed = await runWarmChatTurn({
       promptBuilder,
-      model: AGY_MODEL_ID,
+      model: chosenModel,
       conversationId,
       webEnabled,
       timeoutSec: 180,
@@ -1508,7 +1508,7 @@ async function askScreenAssistant({
     images: harvested.images,
     sources: harvested.sources,
     conversationId: parsed.conversation_id || conversationId || '',
-    model: AGY_MODEL_ID,
+    model: chosenModel,
     answeredAt: new Date().toISOString(),
     durationMs: parsed.durationMs,
     firstTokenMs: parsed.firstTokenMs,

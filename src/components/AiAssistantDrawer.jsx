@@ -19,6 +19,14 @@ const QUICK_PROMPTS = [
 const MAX_UPLOAD_MB = 15;
 const STREAM_THROTTLE_MS = 35;
 
+const DEFAULT_MODEL_ID = 'gemini-helium-low';
+const FALLBACK_AI_MODELS = [
+  { id: 'gemini-helium-low', label: 'Gemini Helium (Low)' },
+  { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+  { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
+];
+const VALID_MODEL_IDS = new Set(FALLBACK_AI_MODELS.map((m) => m.id));
+
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
@@ -199,7 +207,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   dataCounts,
   selectedModel = '',
   onChangeModel,
-  aiModelsInfo = { defaultModel: 'gemini-helium-medium', models: [] }
+  aiModelsInfo = { defaultModel: DEFAULT_MODEL_ID, models: [] }
 }) {
   const [messages, setMessages] = useState([]);
   const [conversationId, setConversationId] = useState('');
@@ -351,9 +359,12 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   }, [lightbox]);
 
   const labelForModel = useCallback((id) => {
-    const norm = id === 'gemini-api:gemini-4-helium-medium' ? id : 'gemini-helium-medium';
-    const found = (aiModelsInfo?.models || []).find((m) => m.id === norm);
-    return found ? found.label : (norm === 'gemini-api:gemini-4-helium-medium' ? 'Gemini Helium (Medium) · API Backup' : 'Gemini Helium (Medium)');
+    const modelList = aiModelsInfo?.models?.length ? aiModelsInfo.models : FALLBACK_AI_MODELS;
+    const norm = modelList.some((m) => m.id === id)
+      ? id
+      : (VALID_MODEL_IDS.has(id) ? id : DEFAULT_MODEL_ID);
+    const found = modelList.find((m) => m.id === norm) || FALLBACK_AI_MODELS.find((m) => m.id === norm);
+    return found ? found.label : 'Gemini Helium (Low)';
   }, [aiModelsInfo?.models]);
 
   useEffect(() => {
@@ -589,6 +600,12 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   const isMobileApp =
     typeof document !== 'undefined' &&
     ['android', 'ios'].includes(document.documentElement.dataset.platform || '');
+  const modelOptions = aiModelsInfo?.models?.length ? aiModelsInfo.models : FALLBACK_AI_MODELS;
+  const selectModelValue = modelOptions.some((m) => m.id === selectedModel)
+    ? selectedModel
+    : (aiModelsInfo?.defaultModel && modelOptions.some((m) => m.id === aiModelsInfo.defaultModel)
+        ? aiModelsInfo.defaultModel
+        : modelOptions[0]?.id || DEFAULT_MODEL_ID);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -692,15 +709,12 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
           </label>
           <select
             id="sd-ai-model-select"
-            value={selectedModel === 'gemini-api:gemini-4-helium-medium' ? selectedModel : 'gemini-helium-medium'}
+            value={selectModelValue}
             onChange={(e) => onChangeModel?.(e.target.value)}
             className="min-w-0 flex-1 cursor-pointer border border-[#35322E] bg-[#171614] px-2 py-1 font-mono text-[10px] font-semibold text-[#F4F1EA] outline-none focus:border-[#FF4D1C]"
-            title="Select Gemini Helium (Medium) or API Backup (also used for news summaries & hourly brief)"
+            title="Select Gemini Helium (Low / Medium) or API Backup (also used for news summaries & hourly brief)"
           >
-            {(aiModelsInfo?.models?.length ? aiModelsInfo.models : [
-              { id: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
-              { id: 'gemini-api:gemini-4-helium-medium', label: 'Gemini Helium (Medium) · API Backup' }
-            ]).map((m) => (
+            {modelOptions.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
