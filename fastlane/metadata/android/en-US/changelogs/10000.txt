@@ -1,0 +1,1 @@
+Initial signed Android release (v1.0.0) with live Artificial Analysis & LMArena leaderboards, Pareto frontier & radar charts, curated AI/tech news feeds, and market telemetry.

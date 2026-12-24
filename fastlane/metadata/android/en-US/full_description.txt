@@ -1,0 +1,9 @@
+SignalDeck is a free, ad-free, open-source Editorial Broadsheet × Hardware Instrument mission control for AI builders and tech enthusiasts.
+
+Features:
+- Live Artificial Analysis Top 10 benchmarks (Intelligence Index, Output Speed, Latency, Lowest Cost, Value Score)
+- Interactive 5-axis Radar comparisons and 3-variable Pareto Frontier bubble chart
+- LMArena Elo cross-check and Epoch AI / OpenRouter model release ledger
+- Curated tech & AI news broadsheet (Hacker News, TechCrunch AI, The Verge, Ars Technica, Simon Willison)
+- Live Crypto (BTC, ETH, SOL, XRP) and Equities sparkline telemetry
+- Switchable PAPER and CARBON themes with local-first privacy and zero tracking

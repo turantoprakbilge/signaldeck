@@ -1,0 +1,1 @@
+v1.0.1: Added store-policy-safe in-app automatic update checker alongside live Artificial Analysis & LMArena AI leaderboards, Pareto frontier charts, tech news, and market telemetry.
