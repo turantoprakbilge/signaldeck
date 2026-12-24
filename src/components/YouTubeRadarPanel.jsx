@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Play, Search, RefreshCw, Plus, X, MessageSquare } from 'lucide-react';
 import { formatRelativeTime } from '../lib/format';
+import MediaThumb from './player/MediaThumb';
 
 function formatViews(n) {
   if (!n || Number.isNaN(Number(n))) return '';
@@ -228,14 +229,14 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
         {displayedVideos.map((v, idx) => (
           <div key={v.videoId || v.id} className={`${idx >= 8 ? 'cv-radar-card ' : ''}group flex flex-col overflow-hidden border border-[#2B2926] bg-[#141413] transition-colors hover:border-[#FF4D1C]`}>
             <button type="button" onClick={() => onPlayVideoInDock?.(v.url)} className="relative aspect-video w-full overflow-hidden bg-black text-left">
-              <img
-                src={v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`}
-                alt=""
+              <MediaThumb
+                src={v.thumbnail || (v.videoId ? `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg` : '')}
                 width={320}
                 height={180}
                 loading={idx >= 8 ? 'lazy' : 'eager'}
-                decoding="async"
                 className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                fallbackClassName="flex h-full w-full items-center justify-center bg-[#1A1917] text-[#FF4D1C]"
+                fallback={<Play className="h-8 w-8" />}
               />
               <span className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/35">
                 <span className="flex h-10 w-10 scale-90 items-center justify-center rounded-full bg-[#FF4D1C] text-[#FAF7F0] opacity-0 shadow-lg transition-[transform,opacity] group-hover:scale-100 group-hover:opacity-100">

@@ -108,7 +108,7 @@ dialog::backdrop {
 }
 
 @media (pointer: coarse) {
-  .sd-ai-drawer button,
+  .sd-ai-drawer button:not(.sd-md-copybtn):not(.sd-scroll-latest-btn),
   .sd-ai-drawer select,
   .sd-ai-drawer textarea {
     min-block-size: 40px;
@@ -117,6 +117,34 @@ dialog::backdrop {
   .sd-ai-composer button {
     min-block-size: 44px;
     min-inline-size: 44px;
+  }
+
+  .sd-md-copybtn {
+    min-block-size: 32px;
+    min-inline-size: 32px;
+    padding-inline: 0.5rem;
+  }
+
+  .sd-scroll-latest-btn {
+    min-block-size: 36px;
+    padding-inline: 0.9rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .sd-md {
+    font-size: 13px;
+  }
+
+  .sd-md-pre {
+    font-size: 10.5px;
+    padding: 0.55rem 0.6rem;
+  }
+
+  .sd-md-th,
+  .sd-md-td {
+    padding: 0.34rem 0.48rem;
+    font-size: 10.75px;
   }
 }
 

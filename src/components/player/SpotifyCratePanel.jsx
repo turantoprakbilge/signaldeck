@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link2, Plus, Trash2 } from 'lucide-react';
+import { ExternalLink, Link2, Plus, Trash2 } from 'lucide-react';
 import { SpotifyMark } from '../ServiceBadges';
+import MediaThumb from './MediaThumb';
 
 const SpotifyPresetRow = React.memo(function SpotifyPresetRow({ item, active, onSelect, onRemove }) {
   return (
@@ -14,36 +15,44 @@ const SpotifyPresetRow = React.memo(function SpotifyPresetRow({ item, active, on
         onClick={() => onSelect(item.embedUrl)}
         className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
       >
-        {item.thumbnail ? (
-          <img
-            src={item.thumbnail}
-            alt=""
-            width={32}
-            height={32}
-            loading="lazy"
-            decoding="async"
-            className="h-8 w-8 shrink-0 object-cover"
-          />
-        ) : (
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-[#1DB954]/15 text-[#1DB954]">
-            <SpotifyMark className="h-4 w-4" />
-          </span>
-        )}
+        <MediaThumb
+          src={item.thumbnail}
+          width={32}
+          height={32}
+          loading="lazy"
+          className="h-8 w-8 shrink-0 object-cover"
+          fallbackClassName="flex h-8 w-8 shrink-0 items-center justify-center bg-[#1DB954]/15 text-[#1DB954]"
+          fallback={<SpotifyMark className="h-4 w-4" />}
+        />
         <div className="min-w-0">
           <div className="truncate text-[11.5px] font-semibold text-[#F4F1EA]">{item.title}</div>
           <div className="truncate font-mono text-[8.5px] uppercase text-[#8E897E]">{item.subtitle || item.type}</div>
         </div>
       </button>
-      {!item.builtin && (
-        <button
-          type="button"
-          onClick={() => onRemove(item)}
-          className="p-1 text-[#7D786E] hover:text-[#FF4D1C]"
-          title="Remove"
-        >
-          <Trash2 className="h-3 w-3" />
-        </button>
-      )}
+      <div className="flex shrink-0 items-center gap-0.5">
+        {item.url && (
+          <button
+            type="button"
+            onClick={() => window.signalDeck?.launchMediaApp?.('spotify', item.url, 'app')}
+            className="p-1 text-[#7D786E] hover:text-[#1DB954]"
+            title="Open full playlist in Spotify"
+            aria-label={`Open ${item.title} in Spotify`}
+          >
+            <ExternalLink className="h-3 w-3" />
+          </button>
+        )}
+        {!item.builtin && (
+          <button
+            type="button"
+            onClick={() => onRemove(item)}
+            className="p-1 text-[#7D786E] hover:text-[#FF4D1C]"
+            title="Remove"
+            aria-label={`Remove ${item.title}`}
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
+      </div>
     </div>
   );
 });
@@ -124,7 +133,7 @@ const SpotifyCratePanel = React.memo(function SpotifyCratePanel({
 
   return (
     <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-2.5 overflow-y-auto bg-[#111110] p-3">
-      <div className="hw-well sd-contain-widget min-h-[364px] shrink-0 overflow-hidden p-1.5">
+      <div className="hw-well sd-contain-widget shrink-0 overflow-hidden p-1.5">
         <iframe
           key={spotifyEmbed}
           src={spotifyEmbed}
@@ -134,6 +143,16 @@ const SpotifyCratePanel = React.memo(function SpotifyCratePanel({
           className="block h-[352px] w-full rounded-[6px] border-0 bg-[#121212]"
           allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
         />
+        <div className="mt-1.5 flex items-center justify-between gap-2 px-1 font-mono text-[8.5px] text-[#8E897E]">
+          <span>30s previews run here · Full tracks open in Spotify</span>
+          <button
+            type="button"
+            onClick={() => window.signalDeck?.openExternal?.(spotifyEmbed.replace('/embed/', '/').split('?')[0])}
+            className="shrink-0 text-[#1DB954] hover:underline"
+          >
+            Open full ↗
+          </button>
+        </div>
       </div>
 
       <form

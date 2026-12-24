@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ExternalLink, ListMusic, X } from 'lucide-react';
+import { ExternalLink, ListMusic, Play, X } from 'lucide-react';
+import MediaThumb from './MediaThumb';
 
 const YouTubeFeedCard = React.memo(function YouTubeFeedCard({ video, deferred, onPlay }) {
   return (
@@ -9,14 +10,14 @@ const YouTubeFeedCard = React.memo(function YouTubeFeedCard({ video, deferred, o
       className={`${deferred ? 'cv-video-card ' : ''}group flex w-full gap-2.5 border border-[#2B2926] bg-[#151513] p-2 text-left transition-colors hover:border-[#FF4D1C]`}
     >
       <div className="relative h-[58px] w-[102px] shrink-0 overflow-hidden bg-black">
-        <img
-          src={video.thumbnail || `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg`}
-          alt=""
+        <MediaThumb
+          src={video.thumbnail || (video.videoId ? `https://i.ytimg.com/vi/${video.videoId}/mqdefault.jpg` : '')}
           width={102}
           height={58}
           loading={deferred ? 'lazy' : 'eager'}
-          decoding="async"
           className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+          fallbackClassName="flex h-full w-full items-center justify-center bg-[#1A1917] text-[#FF4D1C]"
+          fallback={<Play className="h-5 w-5" />}
         />
         {video.duration && (
           <span className="absolute bottom-1 right-1 bg-black/85 px-1 font-mono text-[8px] font-bold text-[#F4F1EA]">

@@ -1,0 +1,93 @@
+name: Build macOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach macOS assets (e.g. v1.0.1). Defaults to v<package.json version>."
+        required: false
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Generate Retina .icns icon
+        run: |
+          mkdir -p build/icon.iconset
+          for sz in 16 32 128 256 512; do
+            sips -z $sz $sz assets/icon-512.png --out build/icon.iconset/icon_${sz}x${sz}.png >/dev/null
+            sz2=$((sz * 2))
+            if [ $sz2 -le 1024 ]; then
+              sips -z $sz2 $sz2 assets/icon-512.png --out build/icon.iconset/icon_${sz}x${sz}@2x.png >/dev/null
+            fi
+          done
+          iconutil -c icns build/icon.iconset -o build/icon.icns
+          rm -rf build/icon.iconset
+
+      - name: Build macOS DMG & ZIP (arm64 + x64)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx --yes electron-builder@26.0.12 --mac --config electron-builder.yml --publish never
+
+      - name: Verify codesign & smoke test arm64 app
+        run: |
+          APP="release-mac/mac-arm64/SignalDeck.app"
+          codesign --verify --deep --strict "$APP"
+          "$APP/Contents/MacOS/SignalDeck" --smoke-test
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-mac
+          shasum -a 256 SignalDeck-*.dmg SignalDeck-*.zip > SignalDeck-mac-SHA256SUMS.txt
+          cat SignalDeck-mac-SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: signaldeck-macos
+          path: |
+            release-mac/SignalDeck-*.dmg
+            release-mac/SignalDeck-*.zip
+            release-mac/SignalDeck-mac-SHA256SUMS.txt
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+              TAG="${{ github.ref_name }}"
+            else
+              TAG="v${VERSION}"
+            fi
+          fi
+          FILES=$(ls release-mac/SignalDeck-*.dmg release-mac/SignalDeck-*.zip release-mac/SignalDeck-mac-SHA256SUMS.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+          else
+            gh release create "$TAG" $FILES --title "SignalDeck $TAG (Android + macOS)" --notes "macOS Apple Silicon (arm64) & Intel (x64) ad-hoc signed builds. On first launch: right-click -> Open, or run \`xattr -cr /Applications/SignalDeck.app\`." --latest
+          fi

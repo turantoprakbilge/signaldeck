@@ -1,5 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, ListMusic, LogIn, LogOut, Play, RefreshCw, Trash2 } from 'lucide-react';
+import MediaThumb from './MediaThumb';
+
+// Module-level cache so expanded tracklists survive tab switches without re-fetching
+const playlistTracksCache = new Map();
+const healedPlaylistsSession = new Set();
+
+function cacheTracks(listId, tracks) {
+  if (!listId || !Array.isArray(tracks) || tracks.length === 0) return;
+  if (playlistTracksCache.has(listId)) playlistTracksCache.delete(listId);
+  else if (playlistTracksCache.size >= 30) {
+    const oldest = playlistTracksCache.keys().next().value;
+    if (oldest !== undefined) playlistTracksCache.delete(oldest);
+  }
+  playlistTracksCache.set(listId, tracks);
+}
 
 const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
   allLibraryPlaylists,
@@ -20,12 +35,82 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
   const [playlistBusy, setPlaylistBusy] = useState(false);
   const [playlistErr, setPlaylistErr] = useState('');
   const [expandedPlId, setExpandedPlId] = useState(null);
-  const [plTracksMap, setPlTracksMap] = useState({});
+  const [plTracksMap, setPlTracksMap] = useState(() => {
+    const init = {};
+    for (const [k, v] of playlistTracksCache.entries()) init[k] = v;
+    return init;
+  });
   const [plLoadingId, setPlLoadingId] = useState(null);
+  const savedRef = useRef(savedYtmPlaylists);
+  savedRef.current = savedYtmPlaylists;
+  const healingQueueRef = useRef(new Set());
+  const pendingThumbUpdatesRef = useRef(new Map());
+  const thumbFlushTimerRef = useRef(null);
 
   useEffect(() => {
     if (oauthFormSignal > 0) setShowOauthForm(true);
   }, [oauthFormSignal]);
+
+  useEffect(() => () => {
+    if (thumbFlushTimerRef.current) clearTimeout(thumbFlushTimerRef.current);
+  }, []);
+
+  const persistHealedThumbnail = (listId, freshThumb) => {
+    if (!listId || !freshThumb || !/^https:\/\//i.test(freshThumb)) return;
+    pendingThumbUpdatesRef.current.set(listId, freshThumb);
+    if (thumbFlushTimerRef.current) return;
+    thumbFlushTimerRef.current = setTimeout(() => {
+      thumbFlushTimerRef.current = null;
+      const updates = pendingThumbUpdatesRef.current;
+      if (updates.size === 0) return;
+      const prev = Array.isArray(savedRef.current) ? savedRef.current : [];
+      let changed = false;
+      const next = prev.map((x) => {
+        const nextThumb = updates.get(x.listId);
+        if (nextThumb && nextThumb !== x.thumbnail) {
+          changed = true;
+          return { ...x, thumbnail: nextThumb };
+        }
+        return x;
+      });
+      updates.clear();
+      if (changed) {
+        savedRef.current = next;
+        onUpdateConfig?.({ media: { savedYtmPlaylists: next } });
+      }
+    }, 350);
+  };
+
+  const handleBrokenThumb = (pl, failedUrl) => {
+    if (!pl?.listId || pl.source !== 'imported') return;
+    if (healedPlaylistsSession.has(pl.listId) || healingQueueRef.current.has(pl.listId)) return;
+    // Immediately fall back to first cached track thumbnail if available
+    const cached = playlistTracksCache.get(pl.listId);
+    if (cached?.[0]?.thumbnail && cached[0].thumbnail !== failedUrl) {
+      healedPlaylistsSession.add(pl.listId);
+      persistHealedThumbnail(pl.listId, cached[0].thumbnail);
+      return;
+    }
+    healingQueueRef.current.add(pl.listId);
+    healedPlaylistsSession.add(pl.listId);
+    window.signalDeck?.fetchYouTubePlaylist?.(pl.listId)
+      .then((res) => {
+        const tracks = res?.playlist?.tracks || [];
+        if (tracks.length > 0) {
+          cacheTracks(pl.listId, tracks);
+          setPlTracksMap((m) => ({ ...m, [pl.listId]: tracks }));
+        }
+        const rawThumb = res?.playlist?.thumbnail || '';
+        const freshThumb = (!rawThumb || rawThumb === failedUrl) ? (tracks[0]?.thumbnail || '') : rawThumb;
+        if (freshThumb && freshThumb !== pl.thumbnail && freshThumb !== failedUrl) {
+          persistHealedThumbnail(pl.listId, freshThumb);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        healingQueueRef.current.delete(pl.listId);
+      });
+  };
 
   const handleImportPlaylist = async (e) => {
     if (e) e.preventDefault();
@@ -40,21 +125,25 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
         return;
       }
       const pl = res.playlist;
-      const prev = Array.isArray(savedYtmPlaylists) ? savedYtmPlaylists : [];
-      const next = [pl, ...prev.filter((x) => x.listId !== pl.listId)].slice(0, 40);
+      const tracks = pl.tracks || [];
+      cacheTracks(pl.listId, tracks);
+      const { tracks: _omit, ...plMeta } = pl;
+      const prev = Array.isArray(savedRef.current) ? savedRef.current : [];
+      const next = [plMeta, ...prev.filter((x) => x.listId !== pl.listId)].slice(0, 40);
       onUpdateConfig?.({ media: { savedYtmPlaylists: next } });
-      setPlTracksMap((m) => ({ ...m, [pl.listId]: pl.tracks || [] }));
+      setPlTracksMap((m) => ({ ...m, [pl.listId]: tracks }));
       setExpandedPlId(pl.listId);
       setPlaylistInput('');
-      onFlash?.(`Imported "${pl.title}" (${pl.tracks?.length || 0} tracks)`);
+      onFlash?.(`Imported "${pl.title}" (${tracks.length} tracks)`);
     } finally {
       setPlaylistBusy(false);
     }
   };
 
   const handleRemoveImportedPlaylist = (listId) => {
-    const prev = Array.isArray(savedYtmPlaylists) ? savedYtmPlaylists : [];
+    const prev = Array.isArray(savedRef.current) ? savedRef.current : [];
     onUpdateConfig?.({ media: { savedYtmPlaylists: prev.filter((x) => x.listId !== listId) } });
+    playlistTracksCache.delete(listId);
     if (expandedPlId === listId) setExpandedPlId(null);
   };
 
@@ -66,6 +155,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
     setExpandedPlId(pl.listId);
     if (plTracksMap[pl.listId]?.length) return;
     if (Array.isArray(pl.tracks) && pl.tracks.length > 0) {
+      cacheTracks(pl.listId, pl.tracks);
       setPlTracksMap((m) => ({ ...m, [pl.listId]: pl.tracks }));
       return;
     }
@@ -77,7 +167,12 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
           : await window.signalDeck?.fetchYouTubePlaylist?.(pl.listId);
       const tracks = res?.tracks || res?.playlist?.tracks || [];
       if (tracks.length > 0) {
+        cacheTracks(pl.listId, tracks);
         setPlTracksMap((m) => ({ ...m, [pl.listId]: tracks }));
+      }
+      const freshThumb = res?.playlist?.thumbnail || tracks[0]?.thumbnail || '';
+      if (pl.source === 'imported' && freshThumb && freshThumb !== pl.thumbnail) {
+        persistHealedThumbnail(pl.listId, freshThumb);
       }
     } finally {
       setPlLoadingId(null);
@@ -117,6 +212,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
         return;
       }
       if (res.status) onSetGoogleAuth?.(res.status);
+      playlistTracksCache.clear();
       setPlTracksMap({});
       onFlash?.(`Synced ${res.playlists?.length || 0} playlists`);
     } finally {
@@ -133,31 +229,33 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
   return (
     <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-3">
       <form onSubmit={handleImportPlaylist} className="hw-well shrink-0 space-y-2 p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[#FF4D6D]">
-            Import Any Playlist (Instant · No Login)
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+          <span className="font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[#FF4D6D]">
+            Import Playlist · No Login
           </span>
-          <span className="font-mono text-[8px] text-[#7D786E]">PUBLIC / UNLISTED</span>
+          <span className="font-mono text-[7.5px] uppercase tracking-[0.06em] text-[#7D786E]">
+            Public / Unlisted
+          </span>
         </div>
         <div className="flex gap-1.5">
           <input
             type="text"
             value={playlistInput}
             onChange={(e) => setPlaylistInput(e.target.value)}
-            placeholder="Paste YT Music / YouTube playlist URL or PL... ID"
+            placeholder="Playlist URL or PL... ID"
             className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10px] text-[#F4F1EA] placeholder-[#656056] outline-none focus:border-[#FF0033]"
           />
           <button
             type="submit"
             disabled={playlistBusy}
-            className="border border-[#FF0033] bg-[#FF0033] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0] hover:brightness-110 disabled:opacity-60"
+            className="shrink-0 border border-[#FF0033] bg-[#FF0033] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0] hover:brightness-110 disabled:opacity-60"
           >
             {playlistBusy ? '...' : 'IMPORT'}
           </button>
         </div>
         {playlistErr && <div className="font-mono text-[9px] text-[#FF4D1C]">{playlistErr}</div>}
         <div className="font-mono text-[8.5px] leading-snug text-[#8E897E]">
-          Tip: On YouTube Music, set a personal playlist to <strong>Unlisted</strong>, click Share → Copy link, and paste above. Full tracklist loads inside SignalDeck immediately.
+          Set a personal playlist to <strong>Unlisted</strong>, copy its share link, and paste above. Full tracklist loads inside SignalDeck immediately.
         </div>
       </form>
 
@@ -197,21 +295,16 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                     onClick={() => handleTogglePlaylistTracks(pl)}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
-                    {pl.thumbnail ? (
-                      <img
-                        src={pl.thumbnail}
-                        alt=""
-                        width={36}
-                        height={36}
-                        loading={pIdx >= 8 ? 'lazy' : 'eager'}
-                        decoding="async"
-                        className="h-9 w-9 shrink-0 object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-[#FF0033]/15 text-[#FF0033]">
-                        <ListMusic className="h-4 w-4" />
-                      </span>
-                    )}
+                    <MediaThumb
+                      src={pl.thumbnail || tracks[0]?.thumbnail || ''}
+                      width={36}
+                      height={36}
+                      loading={pIdx >= 8 ? 'lazy' : 'eager'}
+                      className="h-9 w-9 shrink-0 object-cover"
+                      fallbackClassName="flex h-9 w-9 shrink-0 items-center justify-center bg-[#FF0033]/15 text-[#FF0033]"
+                      fallback={<ListMusic className="h-4 w-4" />}
+                      onBroken={(badUrl) => handleBrokenThumb(pl, badUrl)}
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[11.5px] font-semibold text-[#F4F1EA]">{pl.title}</div>
                       <div className="flex items-center gap-1.5 font-mono text-[8.5px] text-[#8E897E]">
@@ -227,6 +320,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                     onClick={() => onPlayYtm(pl.url, pl.title)}
                     className="hw-key flex h-7 w-7 shrink-0 items-center justify-center text-[#FF4D6D]"
                     title="Play playlist in YouTube Music"
+                    aria-label={`Play ${pl.title}`}
                   >
                     <Play className="ml-0.5 h-3 w-3 fill-current" />
                   </button>
@@ -236,6 +330,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                       onClick={() => window.signalDeck?.launchMediaApp?.('ytmusic', pl.url, 'app')}
                       className="hw-key flex h-7 w-7 shrink-0 items-center justify-center"
                       title="Open private playlist in Brave"
+                      aria-label={`Open ${pl.title} in Brave`}
                     >
                       <ExternalLink className="h-3 w-3" />
                     </button>
@@ -246,6 +341,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                       onClick={() => handleRemoveImportedPlaylist(pl.listId)}
                       className="p-1 text-[#7D786E] hover:text-[#FF4D1C]"
                       title="Remove"
+                      aria-label={`Remove ${pl.title}`}
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -268,14 +364,14 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                           className={`${idx >= 8 ? 'cv-track-row ' : ''}flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-[#1B1A18]`}
                         >
                           <span className="w-4 shrink-0 font-mono text-[8.5px] text-[#6F6A60]">{idx + 1}</span>
-                          <img
+                          <MediaThumb
                             src={t.thumbnail}
-                            alt=""
                             width={28}
                             height={28}
                             loading="lazy"
-                            decoding="async"
                             className="h-7 w-7 shrink-0 object-cover"
+                            fallbackClassName="flex h-7 w-7 shrink-0 items-center justify-center bg-[#1D1C1A] text-[#6F6A60]"
+                            fallback={<ListMusic className="h-3 w-3" />}
                           />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-[10.5px] font-medium text-[#F4F1EA]">{t.title}</div>
@@ -324,7 +420,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
           </div>
         ) : (
           <div className="font-mono text-[8.5px] leading-relaxed text-[#9E988C]">
-            Google blocks embedded Electron logins (&quot;This browser or app may not be secure&quot;). Use Google&apos;s official loopback OAuth flow in your default browser to sync private playlists &amp; Liked Music.
+            Syncs private playlist lists &amp; Liked Music via Google&apos;s official browser OAuth flow. Because Google blocks embedded Electron sign-in, use <strong>Brave App Mode</strong> in Player for ad-free Premium playback.
           </div>
         )}
 

@@ -3,12 +3,14 @@
  * Uses a single persistent PowerShell/WinRT worker (shell: false) with zero npm deps.
  */
 
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { shell } = require('electron');
 
 const BRIDGE_SCRIPT = path.join(__dirname, 'smtc-bridge.ps1');
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
 
 const PLATFORM_META = {
   spotify: { id: 'spotify', label: 'Spotify', short: 'SPOTIFY', color: '#1DB954' },
@@ -17,14 +19,42 @@ const PLATFORM_META = {
   media: { id: 'media', label: 'System Media', short: 'MEDIA', color: '#F59E0B' }
 };
 
+function findPreferredBrowser() {
+  const candidates = IS_MAC
+    ? [
+        { name: 'Brave', path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' },
+        { name: 'Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+        { name: 'Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' }
+      ]
+    : [
+        { name: 'Brave', path: 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe' },
+        {
+          name: 'Brave',
+          path: process.env.LOCALAPPDATA
+            ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
+            : ''
+        },
+        { name: 'Chrome', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
+        {
+          name: 'Chrome',
+          path: process.env.LOCALAPPDATA
+            ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+            : ''
+        },
+        { name: 'Edge', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
+        { name: 'Edge', path: 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe' }
+      ].filter((c) => c.path);
+  return candidates.find((c) => fs.existsSync(c.path)) || null;
+}
+
 function findBraveExe() {
-  const candidates = [
-    'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
-    process.env.LOCALAPPDATA
-      ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
-      : ''
-  ].filter(Boolean);
-  return candidates.find((p) => fs.existsSync(p)) || null;
+  const found = findPreferredBrowser();
+  return found ? found.path : null;
+}
+
+function getPreferredBrowserName() {
+  const found = findPreferredBrowser();
+  return found ? found.name : 'Browser';
 }
 
 function classifyPlatform(session, windowHints = []) {
@@ -99,8 +129,10 @@ class MediaBridge {
     this.pollingPaused = false;
     this.exitHandler = () => this.killNow();
     process.once('exit', this.exitHandler);
+    this.macTimer = null;
+    this.macPolling = false;
     this.state = {
-      available: process.platform === 'win32',
+      available: IS_WIN || IS_MAC,
       connected: false,
       activeSession: null,
       sessions: [],
@@ -113,8 +145,107 @@ class MediaBridge {
     return this.state;
   }
 
+  startMacPoller() {
+    if (this.macTimer || this.stopping) return;
+    const poll = () => {
+      if (this.stopping || this.pollingPaused || this.macPolling) return;
+      this.macPolling = true;
+      const script = [
+        'set out to ""',
+        'if application "Spotify" is running then',
+        '  try',
+        '    tell application "Spotify"',
+        '      set st to player state as string',
+        '      if st is not "stopped" then',
+        '        set t to name of current track',
+        '        set a to artist of current track',
+        '        set al to album of current track',
+        '        set pos to player position',
+        '        set dur to (duration of current track) / 1000',
+        '        set art to artwork url of current track',
+        '        set out to out & "spotify" & tab & st & tab & t & tab & a & tab & al & tab & pos & tab & dur & tab & art & linefeed',
+        '      end if',
+        '    end tell',
+        '  end try',
+        'end if',
+        'if application "Music" is running then',
+        '  try',
+        '    tell application "Music"',
+        '      set st to player state as string',
+        '      if st is not "stopped" then',
+        '        set t to name of current track',
+        '        set a to artist of current track',
+        '        set al to album of current track',
+        '        set pos to player position',
+        '        set dur to duration of current track',
+        '        set out to out & "music" & tab & st & tab & t & tab & a & tab & al & tab & pos & tab & dur & tab & linefeed',
+        '      end if',
+        '    end tell',
+        '  end try',
+        'end if',
+        'return out'
+      ].join('\n');
+      execFile('/usr/bin/osascript', ['-e', script], { timeout: 2500 }, (err, stdout) => {
+        this.macPolling = false;
+        if (err || this.stopping) return;
+        const lines = String(stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
+        const sessions = lines.map((line) => {
+          const [kind, rawState, title = '', artist = '', album = '', pos = '0', dur = '0', artUrl = ''] = line.split('\t');
+          const status = rawState === 'playing' ? 'Playing' : 'Paused';
+          const isSpotify = kind === 'spotify';
+          return {
+            id: isSpotify ? 'mac:spotify' : 'mac:music',
+            appId: isSpotify ? 'Spotify' : 'Apple Music',
+            isCurrent: status === 'Playing',
+            status,
+            title,
+            artist,
+            album,
+            positionSec: Number(pos) || 0,
+            durationSec: Number(dur) || 0,
+            canPlayPause: true,
+            canNext: true,
+            canPrev: true,
+            canSeek: true,
+            thumbnailKey: artUrl || '',
+            thumbnailDataUrl: artUrl || null
+          };
+        });
+        this.handleLine(JSON.stringify({ type: 'state', sessions, windowHints: [] }));
+      });
+    };
+    poll();
+    this.macTimer = setInterval(poll, 2500);
+    if (this.macTimer.unref) this.macTimer.unref();
+  }
+
+  controlMac(action, value) {
+    const active = this.state.activeSession;
+    const appName = active?.id === 'mac:music' ? 'Music' : 'Spotify';
+    const cmdMap = {
+      playPause: 'playpause',
+      play: 'play',
+      pause: 'pause',
+      next: 'next track',
+      prev: 'previous track',
+      stop: 'stop'
+    };
+    let expr = cmdMap[action];
+    if (action === 'seek') {
+      const sec = Math.max(0, Number(value) || 0);
+      expr = `set player position to ${sec.toFixed(1)}`;
+    }
+    if (!expr) return false;
+    execFile('/usr/bin/osascript', ['-e', `tell application "${appName}" to ${expr}`], { timeout: 2500 }, () => {});
+    return true;
+  }
+
   start() {
-    if (process.platform !== 'win32' || this.proc || this.stopping) return;
+    if (IS_MAC) {
+      this.startMacPoller();
+      return;
+    }
+    if (!IS_WIN || this.proc || this.stopping) return;
     if (!fs.existsSync(BRIDGE_SCRIPT)) {
       this.state = { ...this.state, available: false, connected: false };
       return;
@@ -314,6 +445,7 @@ class MediaBridge {
   control(action, value) {
     const allowed = new Set(['playPause', 'play', 'pause', 'next', 'prev', 'stop', 'seek']);
     if (!allowed.has(action)) return false;
+    if (IS_MAC) return this.controlMac(action, value);
     const sessionId = this.selectedSessionId || this.state.activeSession?.id || '';
     const payload = { cmd: action, sessionId };
     if (action === 'seek') {
@@ -381,6 +513,10 @@ class MediaBridge {
 
   stop() {
     this.stopping = true;
+    if (this.macTimer) {
+      clearInterval(this.macTimer);
+      this.macTimer = null;
+    }
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
@@ -403,4 +539,4 @@ class MediaBridge {
   }
 }
 
-module.exports = { MediaBridge, PLATFORM_META, findBraveExe };
+module.exports = { MediaBridge, PLATFORM_META, findBraveExe, findPreferredBrowser, getPreferredBrowserName };

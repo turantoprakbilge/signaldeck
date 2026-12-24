@@ -3,6 +3,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { nativeFetchJson, nativeFetchText } from './mobileHttp';
+import { buildProxyHeaders, isHardwareVault, isOpenAiGatewayUrl, readVaultSecret, writeVaultSecret } from './secureVault';
 
 const STORAGE_DATA = 'sd-mobile-data-v2';
 const STORAGE_CONFIG = 'sd-mobile-config-v2';
@@ -141,17 +142,31 @@ function writeJson(key, val) {
 }
 
 export function getMobileAiSettings() {
+  const saved = readJson(STORAGE_AI_SETTINGS, {});
+  const apiKey = readVaultSecret('sig_gemini_api_key', saved.geminiApiKey);
+  const proxyToken = readVaultSecret('sig_ai_proxy_token', saved.aiProxyToken);
+  if (isHardwareVault() && (saved.geminiApiKey || saved.aiProxyToken)) {
+    writeJson(STORAGE_AI_SETTINGS, { ...saved, geminiApiKey: '', aiProxyToken: '' });
+  }
   return {
-    geminiApiKey: '',
     aiProxyUrl: '',
-    ...readJson(STORAGE_AI_SETTINGS, {}),
+    gatewayModel: 'gemini/gemini-helium',
+    ...saved,
+    geminiApiKey: apiKey,
+    aiProxyToken: proxyToken,
     model: 'gemini-4-helium',
   };
 }
 
 export function saveMobileAiSettings(patch) {
   const next = { ...getMobileAiSettings(), ...patch, model: 'gemini-4-helium' };
-  writeJson(STORAGE_AI_SETTINGS, next);
+  const storedInVaultKey = writeVaultSecret('sig_gemini_api_key', next.geminiApiKey);
+  const storedInVaultTok = writeVaultSecret('sig_ai_proxy_token', next.aiProxyToken);
+  writeJson(STORAGE_AI_SETTINGS, {
+    ...next,
+    geminiApiKey: storedInVaultKey ? '' : next.geminiApiKey,
+    aiProxyToken: storedInVaultTok ? '' : next.aiProxyToken,
+  });
   return next;
 }
 
@@ -761,9 +776,30 @@ async function callGeminiAsk({ prompt, contextText, history = [], attachments = 
   const started = Date.now();
 
   if (proxyUrl) {
+    const proxyToken = (ai.aiProxyToken || '').trim();
+    if (isOpenAiGatewayUrl(proxyUrl)) {
+      const gwModel = (ai.gatewayModel || 'gemini/gemini-helium').trim();
+      const messages = [];
+      for (const h of (history || []).slice(-8)) {
+        if (!h?.text) continue;
+        messages.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text).slice(0, 2000) });
+      }
+      messages.push({ role: 'user', content: fullPrompt });
+      const res = await nativeFetchText(`${proxyUrl}/chat/completions`, {
+        method: 'POST',
+        headers: buildProxyHeaders(proxyToken),
+        body: { model: gwModel, messages, stream: false },
+        timeoutMs: 90000,
+      });
+      if (!res.ok) throw new Error(`AI Gateway HTTP ${res.status}: ${String(res.text || '').slice(0, 200)}`);
+      const json = res.parsed || JSON.parse(res.text);
+      const answer = String(json?.choices?.[0]?.message?.content || '').trim();
+      if (!answer) throw new Error('AI Gateway returned an empty response.');
+      return { answer, sources: [], model: json?.model || gwModel, durationMs: Date.now() - started, engine: 'tailnet-gateway' };
+    }
     const res = await nativeFetchText(`${proxyUrl}/api/gemini/structured`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildProxyHeaders(proxyToken),
       body: { prompt: fullPrompt, schema: { type: 'OBJECT', properties: { answer: { type: 'STRING' } }, required: ['answer'] }, model: endpointModel },
       timeoutMs: 75000,
     });

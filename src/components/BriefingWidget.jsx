@@ -1,6 +1,7 @@
 import React from 'react';
 import { RefreshCw, Radio, MessageSquare } from 'lucide-react';
 import { formatRelativeTime } from '../lib/format';
+import StreamingMarkdown from './StreamingMarkdown';
 
 const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefreshing, refreshStatus, onForceBrief, onAskAboutBrief }) {
   const headline = brief?.headline || 'Awaiting First Antigravity Dispatch';
@@ -74,13 +75,12 @@ const BriefingWidget = React.memo(function BriefingWidget({ brief, stats, isRefr
               </span>
             )}
           </div>
-          <p
-            className="whitespace-pre-wrap text-[12px] leading-[1.45]"
-            style={{ color: 'var(--sd-ink-secondary)', overflowWrap: 'anywhere' }}
-          >
-            {refreshStatus.streamText}
-            <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-[#FF4D1C] align-middle" />
-          </p>
+          <StreamingMarkdown
+            text={refreshStatus.streamText}
+            isStreaming={true}
+            compact={true}
+            showCursor={true}
+          />
         </div>
       )}
 

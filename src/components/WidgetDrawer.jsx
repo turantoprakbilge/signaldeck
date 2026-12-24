@@ -262,7 +262,18 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
                     const next = saveMobileAiSettings({ aiProxyUrl: e.target.value });
                     setAiSettings(next);
                   }}
-                  placeholder="Cloudflare AI Proxy URL (https://...)"
+                  placeholder="Tailscale Toprak AI URL (https://toprak.tail4c4803.ts.net:8443/v1)"
+                  className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
+                  style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
+                />
+                <input
+                  type="password"
+                  value={aiSettings.aiProxyToken || ''}
+                  onChange={(e) => {
+                    const next = saveMobileAiSettings({ aiProxyToken: e.target.value });
+                    setAiSettings(next);
+                  }}
+                  placeholder="Proxy Bearer Token (AI_SERVER_API_KEY)"
                   className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
                   style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
                 />
@@ -273,12 +284,12 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
                     const next = saveMobileAiSettings({ geminiApiKey: e.target.value });
                     setAiSettings(next);
                   }}
-                  placeholder="Or Gemini API Key (AIza...)"
+                  placeholder="Or Gemini API Key (BYOK)"
                   className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
                   style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
                 />
                 <div className="font-mono text-[8.5px] leading-snug" style={{ color: 'var(--sd-ink-muted)' }}>
-                  Stored only on this device. Leave empty to use live benchmarks, markets &amp; news keylessly.
+                  Tokens &amp; keys are encrypted via Android Keystore (excluded from backups). Leave empty for keyless mode.
                 </div>
               </div>
             )}

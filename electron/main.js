@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  WebContentsView,
   Tray,
   Menu,
   ipcMain,
@@ -11,8 +12,15 @@ const {
   session,
   protocol
 } = require('electron');
+const http = require('http');
 const path = require('path');
 const fs = require('fs');
+
+if (app.isPackaged && process.platform !== 'win32' && !process.env.SIGNALDECK_DATA_DIR) {
+  try {
+    process.env.SIGNALDECK_DATA_DIR = path.join(app.getPath('userData'), 'data');
+  } catch {}
+}
 
 const { loadCache, saveCache, loadConfig, saveConfig, flushSync, toggleBookmark, toggleDismiss, clearDismissed } = require('./services/store');
 const { RefreshScheduler } = require('./services/scheduler');
@@ -34,7 +42,7 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true }
   }
 ]);
-const { MediaBridge } = require('./services/mediaBridge');
+const { MediaBridge, getPreferredBrowserName } = require('./services/mediaBridge');
 const {
   DEFAULT_SPOTIFY_PRESETS,
   DEFAULT_YTM_STATIONS,
@@ -69,13 +77,143 @@ const TRAY_ICON_PATH = path.join(__dirname, '..', 'assets', 'tray.png');
 let mainWindow = null;
 let widgetWindows = { benchmarks: null, news: null, markets: null, media: null };
 let pipWindow = null;
-let authWindow = null;
+let pipView = null;
+let pipServer = null;
+let pipServerPort = 0;
+let pipServerReady = null;
 let tray = null;
 let isQuitting = false;
 let scheduler = null;
 let mediaBridge = null;
-let trayTimer = null;
+let deckMediaSessions = [];
+let selectedDeckSessionId = null;
 let lastTraySig = '';
+let trayTimer = null;
+
+function normalizeMediaTitle(t) {
+  return String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function getMergedMediaState({ positionOnly = false } = {}) {
+  const ext = mediaBridge ? mediaBridge.getState() : { available: false, connected: false, sessions: [], activeSession: null };
+  const extSessions = Array.isArray(ext.sessions) ? ext.sessions : [];
+  const deckSessions = Array.isArray(deckMediaSessions) ? deckMediaSessions : [];
+
+  // Deduplicate if Windows SMTC mirrors the exact same playing title from our own embedded player
+  const playingDeckTitles = new Set(
+    deckSessions.filter((d) => d.isPlaying && d.title).map((d) => normalizeMediaTitle(d.title))
+  );
+  const filteredExt = extSessions.filter((s) => {
+    const nt = normalizeMediaTitle(s.title);
+    const looksLikeSelf = /electron|signaldeck/i.test(String(s.appId || ''));
+    return !(looksLikeSelf && nt && playingDeckTitles.has(nt));
+  });
+
+  const sessions = [...deckSessions, ...filteredExt];
+  let active = null;
+  if (selectedDeckSessionId) {
+    active = deckSessions.find((s) => s.id === selectedDeckSessionId) || null;
+  } else if (ext.selectedSessionId) {
+    active = filteredExt.find((s) => s.id === ext.selectedSessionId) || null;
+  }
+  if (!active) {
+    active =
+      deckSessions.find((s) => s.isPlaying) ||
+      filteredExt.find((s) => s.isPlaying) ||
+      deckSessions.find((s) => s.title) ||
+      filteredExt.find((s) => s.isCurrent && s.title) ||
+      filteredExt.find((s) => s.title) ||
+      sessions[0] ||
+      null;
+  }
+
+  return {
+    available: Boolean(ext.available || deckSessions.length > 0),
+    connected: Boolean(ext.connected || deckSessions.length > 0),
+    activeSession: active,
+    sessions,
+    selectedSessionId: selectedDeckSessionId || ext.selectedSessionId || null,
+    updatedAt: new Date().toISOString(),
+    positionOnly: Boolean(positionOnly)
+  };
+}
+
+function broadcastMergedMedia({ positionOnly = false, skipMain = false } = {}) {
+  const merged = getMergedMediaState({ positionOnly });
+  const targets = skipMain
+    ? [widgetWindows.media]
+    : [mainWindow, widgetWindows.benchmarks, widgetWindows.news, widgetWindows.markets, widgetWindows.media];
+  for (const win of targets) {
+    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
+    if (positionOnly && (!win.isVisible() || win.isMinimized())) continue;
+    win.webContents.send('media:updated', merged);
+  }
+  return merged;
+}
+
+function ensurePipServer() {
+  if (pipServer && pipServerPort) return Promise.resolve(pipServerPort);
+  if (pipServerReady) return pipServerReady;
+  pipServerReady = new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const u = new URL(req.url || '/', 'http://127.0.0.1');
+        if (u.pathname !== '/embed') {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        const vRaw = u.searchParams.get('v') || '';
+        const lRaw = u.searchParams.get('list') || '';
+        const videoId = /^[A-Za-z0-9_-]{11}$/.test(vRaw) ? vRaw : '';
+        const listId = /^[A-Za-z0-9_-]{10,64}$/.test(lRaw) ? lRaw : '';
+        if (!videoId && !listId) {
+          res.writeHead(400);
+          res.end('Invalid media reference');
+          return;
+        }
+        let embedSrc = '';
+        if (videoId) {
+          const qs = new URLSearchParams({ autoplay: '1', rel: '0', modestbranding: '1', playsinline: '1' });
+          if (listId) qs.set('list', listId);
+          embedSrc = `https://www.youtube-nocookie.com/embed/${videoId}?${qs.toString()}`;
+        } else {
+          const qs = new URLSearchParams({ list: listId, autoplay: '1', rel: '0', modestbranding: '1' });
+          embedSrc = `https://www.youtube-nocookie.com/embed/videoseries?${qs.toString()}`;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com; style-src 'unsafe-inline';",
+          'Referrer-Policy': 'strict-origin-when-cross-origin'
+        });
+        res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}iframe{border:0;width:100%;height:100%;display:block}</style></head><body><iframe src="${embedSrc}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>`);
+      } catch {
+        res.writeHead(500);
+        res.end('Error');
+      }
+    });
+    server.on('error', (err) => {
+      pipServerReady = null;
+      reject(err);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      pipServer = server;
+      pipServerPort = server.address().port;
+      resolve(pipServerPort);
+    });
+  });
+  return pipServerReady;
+}
+
+function stopPipServer() {
+  if (pipServer) {
+    try { pipServer.close(); } catch {}
+    pipServer = null;
+    pipServerPort = 0;
+    pipServerReady = null;
+  }
+}
 
 function syncMediaBridgePolling() {
   if (!mediaBridge) return;
@@ -107,76 +245,26 @@ function isAllowedInAppUrl(url) {
       h === 'myaccount.google.com' ||
       h === 'consent.youtube.com' ||
       h === 'consent.google.com' ||
-      h === 'gds.google.com' ||
-      h === 'open.spotify.com' ||
-      h === 'accounts.spotify.com' ||
-      h === 'login.spotify.com' ||
-      h === 'challenge.spotify.com'
+      h === 'gds.google.com'
     );
   } catch {
     return false;
   }
 }
 
-function openAuthModal({ partition = 'persist:spotify', url = 'https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F', title = 'Sign In' } = {}) {
+function openAuthModal({ partition = '', url = '' } = {}) {
   // Google blocks embedded Electron BrowserWindow sign-in ("This browser or app may not be secure").
   // Redirect Google sign-in requests to SignalDeck's sanctioned Library / RFC 8252 browser OAuth flow.
   if (partition === 'persist:google_media' || /accounts\.google\.|accounts\.youtube\./i.test(url)) {
     broadcast('media:googleLoginHelp', { reason: 'electron-blocked' });
     return false;
   }
-  const safePart = 'persist:spotify';
-  if (!/^https:\/\//i.test(url)) return false;
-
-  if (authWindow && !authWindow.isDestroyed()) {
-    authWindow.loadURL(url);
-    authWindow.focus();
-    return true;
+  // Spotify Web Library is disabled because Electron lacks Widevine DRM; open Spotify externally instead.
+  if (partition === 'persist:spotify' || /spotify\.com/i.test(url)) {
+    shell.openExternal('https://open.spotify.com/').catch(() => {});
+    return false;
   }
-
-  const partSession = session.fromPartition(safePart);
-  partSession.setUserAgent(getCleanChromeUA());
-
-  authWindow = new BrowserWindow({
-    width: 520,
-    height: 700,
-    minWidth: 420,
-    minHeight: 540,
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
-    modal: false,
-    autoHideMenuBar: true,
-    backgroundColor: '#FFFFFF',
-    title: `SignalDeck — ${title}`,
-    icon: loadSafeIcon(ICON_PATH),
-    webPreferences: {
-      session: partSession,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
-  });
-
-  authWindow.webContents.setUserAgent(getCleanChromeUA());
-  authWindow.loadURL(url);
-
-  // Once Google/Spotify redirects back to the main music app, notify renderer & close modal smoothly
-  const onNav = (_e, navUrl) => {
-    try {
-      const h = new URL(navUrl).hostname.toLowerCase();
-      if (
-        (safePart === 'persist:google_media' && (h === 'music.youtube.com' || h === 'www.youtube.com')) ||
-        (safePart === 'persist:spotify' && h === 'open.spotify.com')
-      ) {
-        broadcast('media:authComplete', { partition: safePart, url: navUrl });
-        if (authWindow && !authWindow.isDestroyed()) authWindow.close();
-      }
-    } catch {}
-  };
-  authWindow.webContents.on('did-navigate', onNav);
-  authWindow.on('closed', () => {
-    authWindow = null;
-  });
-  return true;
+  return false;
 }
 
 // Prevent second instance from stealing tray (skip lock in smoke test)
@@ -241,13 +329,17 @@ function createMainWindow() {
   const config = loadConfig();
   const winCfg = config.window || {};
   const wa = screen.getPrimaryDisplay().workArea;
+  const isMac = process.platform === 'darwin';
+  if (isMac && app.dock && fs.existsSync(ICON_PATH)) {
+    try { app.dock.setIcon(ICON_PATH); } catch {}
+  }
   mainWindow = new BrowserWindow({
     width: Math.min(wa.width, winCfg.width || 1560),
     height: Math.min(wa.height, winCfg.height || 940),
     minWidth: 1020,
     minHeight: 680,
     center: true,
-    frame: false,
+    frame: isMac,
     transparent: false,
     backgroundColor: config.theme === 'carbon' ? '#0F0F0E' : '#F2EEE4',
     title: 'SignalDeck',
@@ -318,8 +410,8 @@ function createMainWindow() {
 
   const syncVisibleMedia = () => {
     syncMediaBridgePolling();
-    if (mediaBridge && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
-      mainWindow.webContents.send('media:updated', mediaBridge.getState());
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('media:updated', getMergedMediaState());
     }
   };
   mainWindow.on('show', syncVisibleMedia);
@@ -500,14 +592,38 @@ function setFloatingWidgetEnabled(type, enabled) {
   return nextConfig;
 }
 
-function openMediaPopout({ videoId, listId, title = 'SignalDeck Theater', kind = 'youtube' } = {}) {
-  const params = new URLSearchParams({ widget: 'pip', kind: kind || 'youtube', title: String(title || 'Theater').slice(0, 80) });
-  if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) params.set('v', videoId);
-  if (listId && /^[A-Za-z0-9_-]{10,64}$/.test(listId)) params.set('list', listId);
-  if (!params.get('v') && !params.get('list')) return false;
+function layoutPipView() {
+  if (!pipWindow || pipWindow.isDestroyed() || !pipView) return;
+  const [w, h] = pipWindow.getContentSize();
+  const topBar = 36;
+  pipView.setBounds({ x: 1, y: topBar, width: Math.max(100, w - 2), height: Math.max(80, h - topBar - 1) });
+}
 
-  if (pipWindow && !pipWindow.isDestroyed()) {
-    loadWindowContent(pipWindow, params.toString());
+async function openMediaPopout({ videoId, listId, title = 'SignalDeck Theater', kind = 'youtube' } = {}) {
+  const safeVid = videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : '';
+  const safeList = listId && /^[A-Za-z0-9_-]{10,64}$/.test(listId) ? listId : '';
+  if (!safeVid && !safeList) return false;
+
+  const port = await ensurePipServer().catch(() => 0);
+  if (!port) return false;
+
+  const chromeParams = new URLSearchParams({
+    widget: 'pip',
+    kind: kind === 'ytmusic' ? 'ytmusic' : 'youtube',
+    title: String(title || 'Theater').slice(0, 80)
+  });
+  if (safeVid) chromeParams.set('v', safeVid);
+  if (safeList) chromeParams.set('list', safeList);
+
+  const embedParams = new URLSearchParams();
+  if (safeVid) embedParams.set('v', safeVid);
+  if (safeList) embedParams.set('list', safeList);
+  const embedPageUrl = `http://127.0.0.1:${port}/embed?${embedParams.toString()}`;
+
+  if (pipWindow && !pipWindow.isDestroyed() && pipView) {
+    loadWindowContent(pipWindow, chromeParams.toString());
+    pipView.webContents.loadURL(embedPageUrl).catch(() => {});
+    layoutPipView();
     pipWindow.show();
     pipWindow.focus();
     return true;
@@ -522,10 +638,10 @@ function openMediaPopout({ videoId, listId, title = 'SignalDeck Theater', kind =
     width,
     height,
     minWidth: 320,
-    minHeight: 220,
+    minHeight: 216,
     frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
+    transparent: false,
+    backgroundColor: '#0B0B0A',
     alwaysOnTop: true,
     skipTaskbar: false,
     resizable: true,
@@ -540,13 +656,39 @@ function openMediaPopout({ videoId, listId, title = 'SignalDeck Theater', kind =
     }
   });
   pipWindow.setAlwaysOnTop(true, 'floating');
-  loadWindowContent(pipWindow, params.toString());
+  loadWindowContent(pipWindow, chromeParams.toString());
+
+  pipView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  pipView.setBackgroundColor('#000000');
+  pipView.webContents.setUserAgent(getCleanChromeUA());
+  pipView.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  pipWindow.contentView.addChildView(pipView);
+  layoutPipView();
+  pipView.webContents.loadURL(embedPageUrl).catch(() => {});
+
+  pipWindow.on('resize', layoutPipView);
   pipWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   pipWindow.on('closed', () => {
+    if (pipView) {
+      try {
+        if (!pipView.webContents.isDestroyed()) pipView.webContents.close();
+      } catch {}
+      pipView = null;
+    }
     pipWindow = null;
+    stopPipServer();
   });
   return true;
 }
@@ -570,6 +712,7 @@ function buildTrayMenu() {
     ? `Auto-refresh: Every ${config.refreshIntervalMinutes || 60}m`
     : 'Auto-refresh: Paused';
 
+  const activeTraySession = getMergedMediaState().activeSession;
   return Menu.buildFromTemplate([
     {
       label: 'Open SignalDeck',
@@ -607,24 +750,24 @@ function buildTrayMenu() {
       checked: Boolean(config.floatingWidgets?.media?.enabled),
       click: (item) => setFloatingWidgetEnabled('media', item.checked)
     },
-    ...(mediaBridge?.getState()?.activeSession?.title
+    ...(activeTraySession?.title
       ? [
           { type: 'separator' },
           {
-            label: `${mediaBridge.getState().activeSession.isPlaying ? '♪' : '❚❚'} ${mediaBridge.getState().activeSession.platformShort}: ${mediaBridge.getState().activeSession.title.slice(0, 38)}`,
+            label: `${activeTraySession.isPlaying ? '♪' : '❚❚'} ${activeTraySession.platformShort}: ${activeTraySession.title.slice(0, 38)}`,
             enabled: false
           },
           {
-            label: mediaBridge.getState().activeSession.isPlaying ? 'Pause Media' : 'Play Media',
-            click: () => mediaBridge?.control('playPause')
+            label: activeTraySession.isPlaying ? 'Pause Media' : 'Play Media',
+            click: () => dispatchMediaControl('playPause')
           },
           {
             label: 'Next Track',
-            click: () => mediaBridge?.control('next')
+            click: () => dispatchMediaControl('next')
           },
           {
             label: 'Previous Track',
-            click: () => mediaBridge?.control('prev')
+            click: () => dispatchMediaControl('prev')
           }
         ]
       : []),
@@ -656,7 +799,7 @@ function buildTrayMenu() {
 function computeTraySignature() {
   const config = loadConfig();
   const status = scheduler ? scheduler.getStatus() : { isRefreshing: false, phase: 'idle' };
-  const activeMedia = mediaBridge?.getState()?.activeSession;
+  const activeMedia = getMergedMediaState().activeSession;
   return [
     status.isRefreshing ? 1 : 0,
     status.phase || 'idle',
@@ -707,6 +850,20 @@ function createTray() {
     showMainWindow();
   });
   return tray;
+}
+
+function dispatchMediaControl(action, value) {
+  const allowed = new Set(['playPause', 'play', 'pause', 'next', 'prev', 'stop', 'seek']);
+  if (!allowed.has(action)) return false;
+  const active = getMergedMediaState().activeSession;
+  if (active && typeof active.id === 'string' && active.id.startsWith('deck:')) {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('media:deckCommand', { deck: active.deck, action, value });
+      return true;
+    }
+    return false;
+  }
+  return mediaBridge ? mediaBridge.control(action, value) : false;
 }
 
 function registerIpc() {
@@ -873,7 +1030,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('shell:openExternal', (_e, url) => {
-    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    if (typeof url === 'string' && /^(?:https?:\/\/|mailto:)/i.test(url)) {
       return shell.openExternal(url);
     }
     return false;
@@ -899,23 +1056,78 @@ function registerIpc() {
 
   // Media Deck IPC (Spotify, YouTube Music, YouTube & Live SMTC)
   ipcMain.handle('media:state', () => {
-    return mediaBridge ? mediaBridge.getState() : { available: false, connected: false, sessions: [], activeSession: null };
+    return getMergedMediaState();
   });
 
   ipcMain.handle('media:presets', () => {
     return {
       spotifyPresets: DEFAULT_SPOTIFY_PRESETS,
       ytMusicStations: DEFAULT_YTM_STATIONS,
-      youtubeChannels: DEFAULT_YOUTUBE_CHANNELS
+      youtubeChannels: DEFAULT_YOUTUBE_CHANNELS,
+      browserName: getPreferredBrowserName()
     };
   });
 
   ipcMain.handle('media:control', (_e, { action, value }) => {
-    return mediaBridge ? mediaBridge.control(action, value) : false;
+    return dispatchMediaControl(action, value);
   });
 
   ipcMain.handle('media:selectSession', (_e, sessionId) => {
-    return mediaBridge ? mediaBridge.selectSession(sessionId) : null;
+    if (typeof sessionId === 'string' && sessionId.startsWith('deck:')) {
+      selectedDeckSessionId = sessionId;
+      if (mediaBridge) mediaBridge.selectedSessionId = null;
+      const merged = broadcastMergedMedia({ positionOnly: false });
+      updateTrayMenu();
+      return merged;
+    }
+    selectedDeckSessionId = null;
+    if (mediaBridge) mediaBridge.selectSession(sessionId);
+    const merged = broadcastMergedMedia({ positionOnly: false });
+    updateTrayMenu();
+    return merged;
+  });
+
+  ipcMain.on('media:reportDeckState', (_e, payload) => {
+    const incoming = Array.isArray(payload?.sessions) ? payload.sessions : [];
+    const safeSessions = incoming
+      .filter((s) => s && (s.deck === 'ytmusic' || s.deck === 'youtube') && (s.title || s.isPlaying))
+      .slice(0, 2)
+      .map((s) => {
+        const isYtm = s.deck === 'ytmusic';
+        const isPlaying = Boolean(s.isPlaying ?? s.playing);
+        return {
+          id: `deck:${s.deck}`,
+          deck: s.deck,
+          appId: 'SignalDeck',
+          isCurrent: isPlaying,
+          platform: s.deck,
+          platformLabel: isYtm ? 'YouTube Music' : 'YouTube',
+          platformShort: isYtm ? 'YT MUSIC' : 'YOUTUBE',
+          platformColor: isYtm ? '#FF0033' : '#FF4D1C',
+          status: isPlaying ? 'Playing' : 'Paused',
+          isPlaying,
+          title: String(s.title || '').slice(0, 180),
+          artist: String(s.artist || '').slice(0, 140),
+          album: s.isAd ? 'Ad playing' : '',
+          positionSec: Math.max(0, Number(s.positionSec) || 0),
+          durationSec: Math.max(0, Number(s.durationSec) || 0),
+          canPlayPause: true,
+          canNext: true,
+          canPrev: true,
+          canSeek: Boolean(s.canSeek && Number(s.durationSec) > 0),
+          thumbnailKey: String(s.thumb || ''),
+          thumbnailDataUrl: typeof s.thumb === 'string' && /^https:\/\//i.test(s.thumb) ? s.thumb : null
+        };
+      });
+    const prevSig = deckMediaSessions.map((d) => `${d.id}|${d.isPlaying}|${d.title}|${d.artist}|${d.thumbnailKey}`).join(';;');
+    const nextSig = safeSessions.map((d) => `${d.id}|${d.isPlaying}|${d.title}|${d.artist}|${d.thumbnailKey}`).join(';;');
+    const posOnly = Boolean(payload?.positionOnly && prevSig === nextSig);
+    deckMediaSessions = safeSessions;
+    if (selectedDeckSessionId && !safeSessions.some((s) => s.id === selectedDeckSessionId)) {
+      selectedDeckSessionId = null;
+    }
+    broadcastMergedMedia({ positionOnly: posOnly, skipMain: posOnly });
+    if (!posOnly) updateTrayMenu();
   });
 
   ipcMain.handle('media:launch', (_e, { platform, url, mode }) => {
@@ -1016,7 +1228,7 @@ function registerIpc() {
 
 function configureMediaPartitions() {
   const ua = getCleanChromeUA();
-  const partitions = ['persist:google_media', 'persist:spotify'];
+  const partitions = ['persist:google_media'];
   for (const part of partitions) {
     try {
       const s = session.fromPartition(part);
@@ -1034,8 +1246,7 @@ function configureMediaPartitions() {
           urls: [
             '*://*.youtube.com/*',
             '*://*.youtube-nocookie.com/*',
-            '*://*.google.com/*',
-            '*://*.spotify.com/*'
+            '*://*.google.com/*'
           ],
           types: ['mainFrame', 'subFrame', 'xhr']
         },
@@ -1057,7 +1268,7 @@ function configureMediaPartitions() {
     }
   }
 
-  // Handle popups inside <webview> (keep Google/Spotify auth & internal links inside SignalDeck!)
+  // Handle popups inside <webview> (keep Google/YouTube links safe & block dead-end login pages)
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return;
     contents.setUserAgent(ua);
@@ -1071,11 +1282,7 @@ function configureMediaPartitions() {
           try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
         })();
         if (h.includes('accounts.') || h.includes('consent.') || h.includes('login.') || h.includes('myaccount.')) {
-          if (h.includes('spotify')) {
-            openAuthModal({ partition: 'persist:spotify', url, title: 'Spotify Sign In' });
-          } else {
-            broadcast('media:googleLoginHelp', { reason: 'electron-blocked' });
-          }
+          broadcast('media:googleLoginHelp', { reason: 'electron-blocked' });
         } else {
           contents.loadURL(url);
         }
@@ -1092,9 +1299,6 @@ function configureMediaPartitions() {
         if (h === 'accounts.google.com' || /^accounts\.google\.[a-z.]+$/.test(h) || h === 'accounts.youtube.com') {
           navEvent.preventDefault();
           broadcast('media:googleLoginHelp', { reason: 'electron-blocked' });
-        } else if (h === 'accounts.spotify.com') {
-          navEvent.preventDefault();
-          openAuthModal({ partition: 'persist:spotify', url, title: 'Spotify Sign In' });
         }
       } catch {}
     });
@@ -1162,8 +1366,8 @@ app.whenReady().then(() => {
   let lastTrayMediaTitle = '';
   mediaBridge = new MediaBridge({
     onUpdate: (state) => {
-      broadcast('media:updated', state, { visibleOnly: Boolean(state.positionOnly) });
-      const sig = `${state.activeSession?.isPlaying}|${state.activeSession?.title}`;
+      const merged = broadcastMergedMedia({ positionOnly: Boolean(state.positionOnly) });
+      const sig = `${merged.activeSession?.isPlaying}|${merged.activeSession?.title}`;
       if (sig !== lastTrayMediaTitle) {
         lastTrayMediaTitle = sig;
         updateTrayMenu();
@@ -1203,6 +1407,26 @@ app.whenReady().then(() => {
       }
     }
   });
+
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      {
+        label: app.name,
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' }
+        ]
+      },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' }
+    ]));
+  }
 
   registerIpc();
   createMainWindow();
@@ -1275,11 +1499,21 @@ app.whenReady().then(() => {
       console.log('SIGNALDECK_SMOKE_REPORT=' + JSON.stringify(report));
       if (!smokePip.isDestroyed()) smokePip.destroy();
       isQuitting = true;
-      app.quit();
+      app.exit(errors.length === 0 ? 0 : 1);
     }, 6500);
   } else {
     scheduler.start();
     mediaBridge.start();
+  }
+});
+
+app.on('activate', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow();
+  } else {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
   }
 });
 
@@ -1291,6 +1525,7 @@ app.on('before-quit', () => {
   }
   if (scheduler) scheduler.stop();
   if (mediaBridge) mediaBridge.stop();
+  stopPipServer();
   shutdownChatWorker();
   flushSync();
 });

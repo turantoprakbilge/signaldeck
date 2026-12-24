@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Trash2, X } from 'lucide-react';
+import { Disc3, Plus, Search, Trash2, X } from 'lucide-react';
+import MediaThumb from './MediaThumb';
 
 const YTM_FILTERS = [
   { id: 'songs', label: 'SONGS' },
@@ -127,14 +128,14 @@ const YtmDiscoverPanel = React.memo(function YtmDiscoverPanel({
                 onClick={() => onPlayYtm(playUrl, item.title)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               >
-                <img
-                  src={item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/default.jpg`}
-                  alt=""
+                <MediaThumb
+                  src={item.thumbnail || (item.videoId ? `https://i.ytimg.com/vi/${item.videoId}/default.jpg` : '')}
                   width={40}
                   height={40}
                   loading={idx >= 8 ? 'lazy' : 'eager'}
-                  decoding="async"
                   className="h-10 w-10 shrink-0 object-cover"
+                  fallbackClassName="flex h-10 w-10 shrink-0 items-center justify-center bg-[#FF0033]/15 text-[#FF4D6D]"
+                  fallback={<Disc3 className="h-4 w-4" />}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[11.5px] font-semibold text-[#F4F1EA]">{item.title}</div>

@@ -15,6 +15,7 @@ import {
   buildCrossSearchUrls
 } from '../components/ServiceBadges';
 import { mergeMediaState } from '../components/player/mediaHelpers';
+import MediaThumb from '../components/player/MediaThumb';
 
 export default function FloatingMediaWidget() {
   const thumbCacheRef = useRef(new Map());
@@ -171,18 +172,14 @@ export default function FloatingMediaWidget() {
                 className="relative flex h-[34px] w-[34px] items-center justify-center overflow-hidden rounded-full border-2"
                 style={{ borderColor: session ? accent : '#3A3731', backgroundColor: '#191816' }}
               >
-                {session?.thumbnailDataUrl ? (
-                  <img
-                    src={session.thumbnailDataUrl}
-                    alt=""
-                    width={34}
-                    height={34}
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <Disc3 className="h-4 w-4 text-[#7A756B]" />
-                )}
+                <MediaThumb
+                  src={session?.thumbnailDataUrl}
+                  width={34}
+                  height={34}
+                  className="h-full w-full object-cover"
+                  fallbackClassName="flex h-full w-full items-center justify-center"
+                  fallback={<Disc3 className="h-4 w-4 text-[#7A756B]" />}
+                />
                 <span className="absolute h-2 w-2 rounded-full border border-black/80 bg-[#F4F1EA]" />
               </div>
             </div>
@@ -274,7 +271,7 @@ export default function FloatingMediaWidget() {
         </div>
 
         {/* Bottom Scrubber */}
-        <div className="border-t border-[#23211E] bg-[#0E0E0D] px-3 py-2">
+        <div className="border-t border-[#23211E] bg-[#0E0E0D] px-3 py-1.5">
           <div className="flex items-center gap-2">
             <span className="w-8 font-mono text-[8.5px] tabular-nums text-[#8E897E]">
               {formatTimeSec(displayedPos)}
@@ -283,22 +280,37 @@ export default function FloatingMediaWidget() {
               type="range"
               min={0}
               max={duration > 0 ? Math.max(1, Math.round(duration)) : 100}
-              value={duration > 0 ? Math.min(Math.round(duration), Math.round(displayedPos)) : 0}
+              step={1}
+              value={duration > 0 ? Math.min(Math.round(duration), Math.max(0, Math.round(displayedPos))) : 0}
               disabled={!session || duration <= 0 || !session.canSeek}
-              onChange={(e) => setScrubSec(Number(e.target.value))}
-              onMouseUp={(e) => {
-                const v = Number(e.currentTarget.value);
-                setScrubSec(null);
-                if (session?.canSeek) ctrl('seek', v);
-              }}
-              onTouchEnd={(e) => {
-                const v = Number(e.currentTarget.value);
-                setScrubSec(null);
-                if (session?.canSeek) ctrl('seek', v);
-              }}
-              className="sd-range h-1.5 flex-1 cursor-pointer disabled:cursor-default disabled:opacity-40"
-              style={{ accentColor: accent }}
               aria-label="Track progress"
+              aria-valuetext={`${formatTimeSec(displayedPos)} of ${duration > 0 ? formatTimeSec(duration) : 'live stream'}`}
+              onChange={(e) => setScrubSec(Number(e.target.value))}
+              onPointerUp={(e) => {
+                const v = Number(e.currentTarget.value);
+                setScrubSec(null);
+                if (session?.canSeek) {
+                  setLivePos(v);
+                  ctrl('seek', v);
+                }
+              }}
+              onKeyUp={(e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+                  const v = Number(e.currentTarget.value);
+                  setScrubSec(null);
+                  if (session?.canSeek) {
+                    setLivePos(v);
+                    ctrl('seek', v);
+                  }
+                }
+              }}
+              className="sd-range flex-1"
+              style={{
+                '--attr-min': 0,
+                '--attr-max': duration > 0 ? Math.max(1, Math.round(duration)) : 100,
+                '--control-value': duration > 0 ? Math.min(Math.round(duration), Math.max(0, Math.round(displayedPos))) : 0,
+                '--slider-fill-color': accent
+              }}
             />
             <span className="w-8 text-right font-mono text-[8.5px] tabular-nums text-[#8E897E]">
               {duration > 0 ? formatTimeSec(duration) : 'LIVE'}

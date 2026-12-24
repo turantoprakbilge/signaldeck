@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().addJavascriptInterface(new DeckUpdateBridge(), "DeckUpdateBridge");
+            this.bridge.getWebView().addJavascriptInterface(new DeckSecureVault(this), "DeckSecureVault");
         }
     }
 

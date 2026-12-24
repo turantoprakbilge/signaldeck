@@ -29,7 +29,9 @@ const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
 const POSITIVE_MODELS_TTL_MS = 5 * 60 * 1000;
 
-const CHAT_MEDIA_DIR = path.join(__dirname, '..', '..', 'data', 'chat-media');
+const CHAT_MEDIA_DIR = process.env.SIGNALDECK_DATA_DIR
+  ? path.join(path.resolve(process.env.SIGNALDECK_DATA_DIR), 'chat-media')
+  : path.join(__dirname, '..', '..', 'data', 'chat-media');
 const ALLOWED_CHAT_EXTS = new Set([
   '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp',
   '.pdf', '.txt', '.md', '.csv', '.json', '.log', '.xml', '.yaml', '.yml',
@@ -200,6 +202,11 @@ function startChatWorker({ agyPath, model, webEnabled, conversationId, mediaDir 
     if (chatWorker === w) chatWorker = null;
   });
   child.on('close', () => {
+    if (w.stdoutBuf.trim()) {
+      const tail = w.stdoutBuf;
+      w.stdoutBuf = '';
+      handleLine(tail);
+    }
     if (!w.initDone) {
       w.initError = 'agy.exe exited before initializing.';
       w.initDone = true;
@@ -514,17 +521,40 @@ async function resolveAgyPath() {
 
   inflightAgyResolve = (async () => {
     try {
-      if (DEFAULT_AGY_PATH) {
+      const staticCandidates = [];
+      if (process.platform === 'win32') {
+        if (DEFAULT_AGY_PATH) staticCandidates.push(DEFAULT_AGY_PATH);
+      } else {
+        const home = os.homedir();
+        staticCandidates.push(
+          path.join(home, '.local', 'bin', 'agy'),
+          '/opt/homebrew/bin/agy',
+          '/usr/local/bin/agy',
+          '/Applications/Antigravity.app/Contents/Resources/app/bin/agy',
+          '/Applications/Antigravity.app/Contents/MacOS/agy'
+        );
+      }
+      for (const cand of staticCandidates) {
         try {
-          await fs.promises.access(DEFAULT_AGY_PATH, fs.constants.F_OK);
-          cachedAgyPath = DEFAULT_AGY_PATH;
+          await fs.promises.access(cand, fs.constants.X_OK);
+          cachedAgyPath = cand;
           cachedAgyCheckedAt = Date.now();
           return cachedAgyPath;
-        } catch {}
+        } catch {
+          if (process.platform === 'win32') {
+            try {
+              await fs.promises.access(cand, fs.constants.F_OK);
+              cachedAgyPath = cand;
+              cachedAgyCheckedAt = Date.now();
+              return cachedAgyPath;
+            } catch {}
+          }
+        }
       }
 
       try {
-        const { stdout } = await execFileAsync('where.exe', ['agy'], {
+        const lookupCmd = process.platform === 'win32' ? 'where.exe' : 'which';
+        const { stdout } = await execFileAsync(lookupCmd, ['agy'], {
           encoding: 'utf8',
           timeout: 4000,
           maxBuffer: 16 * 1024,
@@ -921,7 +951,7 @@ async function summarizeArticles(articles, existingCacheNews = [], onProgress = 
           total: totalBatches,
           streamKind: 'news',
           streamLabel: `Batch ${b + 1}/${totalBatches}`,
-          streamText: preview.slice(0, 520),
+          streamText: preview.slice(0, 1000),
           streamTtftMs: ttftMs
         });
       });
@@ -1036,7 +1066,7 @@ async function generateHourlyBrief(articles, benchmarks, onProgress = () => {}, 
         message: 'Antigravity drafting Hourly Executive Brief...',
         streamKind: 'brief',
         streamLabel: 'Hourly Brief Draft',
-        streamText: preview.slice(0, 620),
+        streamText: preview.slice(0, 1000),
         streamTtftMs: ttftMs
       });
     });

@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState, useCallback, useMemo, useRe
 import { LayoutGrid, Cpu, TrendingUp, Newspaper, Tv } from 'lucide-react';
 import TitleBar from './components/TitleBar';
 import SignalTicker from './components/SignalTicker';
+import SignalPulseRail from './components/SignalPulseRail';
 import PlayerDock from './components/PlayerDock';
 import { sameMediaMeta } from './components/player/mediaHelpers';
 import ArtificialAnalysisDeck from './components/ArtificialAnalysisDeck';
@@ -90,7 +91,13 @@ const WORKSPACE_TABS = [
 
 export default function App() {
   const [data, setData] = useState(null);
-  const [config, setConfig] = useState(DEFAULT_CONFIG);
+  const [config, setConfig] = useState(() => ({
+    ...DEFAULT_CONFIG,
+    media: {
+      ...DEFAULT_CONFIG.media,
+      collapsed: typeof window !== 'undefined' && window.innerWidth <= 900 ? true : DEFAULT_CONFIG.media.collapsed
+    }
+  }));
   const [status, setStatus] = useState({ phase: 'idle', isRefreshing: false, message: 'Ready', nextRefreshAt: null });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -124,8 +131,20 @@ export default function App() {
         const nextOn = !configRef.current?.floatingWidgets?.media?.enabled;
         window.signalDeck?.toggleWidget('floating', 'media', nextOn).then((c) => c && setConfig(c));
       } else if (e.key === 'Escape') {
+        if (document.querySelector('dialog[open]')) return;
         setAiOpen(false);
         setDrawerOpen(false);
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+        const target = WORKSPACE_TABS[Number(e.key) - 1];
+        if (target) {
+          e.preventDefault();
+          window.signalDeck?.updateConfig({ workspaceView: target.id }).then((next) => {
+            if (next) setConfig((prev) => (deepEqual(prev, next) ? prev : next));
+          });
+          setConfig((prev) => ({ ...prev, workspaceView: target.id }));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -373,6 +392,21 @@ export default function App() {
   const handleForceBrief = useCallback(() => handleRefresh({ forceBrief: true }), [handleRefresh]);
   const handleRefreshDefault = useCallback(() => handleRefresh(), [handleRefresh]);
   const handlePlayVideoInDock = useCallback((url) => setPendingYoutubeUrl(url), []);
+  const handleSynthesizeDesk = useCallback(() => {
+    const topModel = data?.benchmarks?.artificialAnalysis?.top10Intelligence?.[0];
+    const assets = [...(data?.markets?.crypto || []), ...(data?.markets?.stocks || [])];
+    const topMover = assets.sort((a, b) => Math.abs(b.change24h || b.changePct || 0) - Math.abs(a.change24h || a.changePct || 0))[0];
+    const topNews = data?.news?.[0];
+    const prompt = [
+      'Give me a sharp 4-bullet executive synthesis of my live SignalDeck desk right now:',
+      topModel ? `- #1 AI Model: ${topModel.name || topModel.model} (score ${topModel.intelligenceIndex ?? topModel.score ?? 'n/a'})` : '',
+      topMover ? `- Biggest Market Mover: ${topMover.symbol || topMover.name} (${topMover.change24h ?? topMover.changePct ?? 0}%)` : '',
+      topNews ? `- Lead Headline: ${topNews.title}` : '',
+      'End with 1 actionable takeaway for an AI engineer.'
+    ].filter(Boolean).join('\n');
+    setPendingAiPrompt(prompt);
+    setAiOpen(true);
+  }, [data]);
 
   const w = config?.widgets || DEFAULT_CONFIG.widgets;
   const view = config?.workspaceView || 'cockpit';
@@ -486,14 +520,21 @@ export default function App() {
                 <span className="truncate">{status.message || 'Syncing...'}</span>
               </div>
             ) : (
-              <div className="hidden font-mono text-[9px] uppercase tracking-[0.12em] lg:block" style={{ color: 'var(--sd-ink-muted)' }}>
-                {aa?.top10Intelligence?.length || 0} Models · {(markets?.crypto?.length || 0) + (markets?.stocks?.length || 0)} Assets · {news.length} Briefs · {(mediaFeeds?.videos || []).length} Videos
-              </div>
+              <SignalPulseRail
+                mediaMeta={mediaMeta}
+                modelCount={aa?.top10Intelligence?.length || 0}
+                assetCount={(markets?.crypto?.length || 0) + (markets?.stocks?.length || 0)}
+                newsCount={news.length}
+                videoCount={(mediaFeeds?.videos || []).length}
+                onSynthesize={handleSynthesizeDesk}
+                onToggleMedia={handleToggleDockCollapsed}
+              />
             )}
           </div>
 
           {/* Independently Scrollable Full-Width Workspace Body */}
           <main className="sd-main-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-2.5 sm:px-3.5 sm:py-3">
+            <div key={view} className="sd-view-stage">
             {view === 'cockpit' && (
               <div className={`grid w-full grid-cols-1 gap-4 ${showBenchCol && showNewsCol ? '2xl:grid-cols-12' : ''}`}>
                 {showBenchCol && (
@@ -603,6 +644,7 @@ export default function App() {
                 />
               </Suspense>
             )}
+            </div>
           </main>
         </section>
 

@@ -218,6 +218,13 @@ async function runGeminiApi({
           try { consume(JSON.parse(jsonStr)); } catch {}
         }
       }
+      const tail = buf.trim();
+      if (tail.startsWith('data:')) {
+        const jsonStr = tail.slice(5).trim();
+        if (jsonStr && jsonStr !== '[DONE]') {
+          try { consume(JSON.parse(jsonStr)); } catch {}
+        }
+      }
     }
 
     const cleanText = fullText.trim();

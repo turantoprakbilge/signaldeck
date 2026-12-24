@@ -87,8 +87,78 @@ function Get-ThumbnailDataUrl($sessionKey, $thumbRef) {
   }
 }
 
+$enumWinCode = @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class SdWinHints {
+  private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  private static extern bool EnumWindows(EnumWindowsProc enumProc, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  private static extern bool IsWindowVisible(IntPtr hWnd);
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+  [DllImport("user32.dll")]
+  private static extern int GetWindowTextLength(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+  private static readonly HashSet<string> AllowedProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+    "brave", "chrome", "msedge", "firefox", "opera", "vivaldi", "Spotify"
+  };
+
+  public static List<string[]> ListVisibleTitles() {
+    var result = new List<string[]>();
+    var procCache = new Dictionary<uint, string>();
+    EnumWindows((hWnd, lParam) => {
+      if (!IsWindowVisible(hWnd)) return true;
+      int len = GetWindowTextLength(hWnd);
+      if (len <= 0 || len > 512) return true;
+      uint pid;
+      GetWindowThreadProcessId(hWnd, out pid);
+      string procName;
+      if (!procCache.TryGetValue(pid, out procName)) {
+        try { procName = Process.GetProcessById((int)pid).ProcessName; } catch { procName = ""; }
+        procCache[pid] = procName;
+      }
+      if (!AllowedProcs.Contains(procName)) return true;
+      var sb = new StringBuilder(len + 1);
+      GetWindowText(hWnd, sb, sb.Capacity);
+      string title = sb.ToString();
+      if (!string.IsNullOrWhiteSpace(title)) {
+        result.Add(new[] { procName, title });
+      }
+      return true;
+    }, IntPtr.Zero);
+    return result;
+  }
+}
+'@
+try { Add-Type -TypeDefinition $enumWinCode -ErrorAction SilentlyContinue | Out-Null } catch {}
+
 function Get-BrowserWindowHints {
   $hints = @()
+  try {
+    if ([type]::GetType('SdWinHints', $false)) {
+      $rows = [SdWinHints]::ListVisibleTitles()
+      foreach ($row in $rows) {
+        $hints += @{
+          proc  = [string]$row[0]
+          title = [string]$row[1]
+        }
+      }
+      return $hints
+    }
+  } catch {}
   try {
     $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
       $_.MainWindowTitle -and ($_.ProcessName -match '^(brave|chrome|msedge|firefox|opera|vivaldi|Spotify)$')
@@ -206,13 +276,19 @@ function Find-Session($targetId) {
 
   if ($targetId) {
     $idx = 0
+    $appFallback = $null
     foreach ($s in $allSessions) {
-      $sid = "$([string]$s.SourceAppUserModelId)#$idx"
-      if ($sid -eq $targetId -or [string]$s.SourceAppUserModelId -eq $targetId) {
+      $appId = [string]$s.SourceAppUserModelId
+      $sid = "$appId#$idx"
+      if ($sid -eq $targetId) {
         return $s
+      }
+      if ($null -eq $appFallback -and $appId -eq $targetId) {
+        $appFallback = $s
       }
       $idx++
     }
+    if ($null -ne $appFallback) { return $appFallback }
   }
   try {
     $cur = $mgr.GetCurrentSession()

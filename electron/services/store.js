@@ -1,7 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, '..', '..', 'data');
+const DATA_DIR = process.env.SIGNALDECK_DATA_DIR
+  ? path.resolve(process.env.SIGNALDECK_DATA_DIR)
+  : path.join(__dirname, '..', '..', 'data');
 const CACHE_PATH = path.join(DATA_DIR, 'cache.json');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
@@ -36,6 +38,7 @@ const DEFAULT_CONFIG = {
     ytmMode: 'app',
     ytMode: 'feed',
     spotifyMode: 'embed',
+    playbackTarget: 'dock',
     lastSpotifyEmbed: 'https://open.spotify.com/embed/playlist/37i9dQZF1DX5trt9i14X7j?utm_source=generator&theme=0',
     lastYtMusicId: 'rFZHOHl-L8A',
     lastYtMusicUrl: 'https://music.youtube.com/',
@@ -353,7 +356,12 @@ function loadConfig() {
   if (configMem) return configMem;
   ensureDir();
   const saved = readJsonSafe(CONFIG_PATH, {});
-  configMem = deepMerge(DEFAULT_CONFIG, saved);
+  const merged = deepMerge(DEFAULT_CONFIG, saved);
+  // Widevine DRM is unavailable in Electron, so disable unstable Spotify Web Library mode
+  if (merged.media && merged.media.spotifyMode === 'web') {
+    merged.media = { ...merged.media, spotifyMode: 'embed' };
+  }
+  configMem = merged;
   return configMem;
 }
 

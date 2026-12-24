@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Disc3, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { PlatformMark, SpotifyMark, YouTubeMark, YouTubeMusicMark, formatTimeSec } from '../ServiceBadges';
+import MediaThumb from './MediaThumb';
 
 const StereoVuMeter = React.memo(function StereoVuMeter({ playing, accent }) {
   const bars = 12;
@@ -59,11 +60,14 @@ const TurntablePlatter = React.memo(function TurntablePlatter({ isPlaying, accen
             className="relative flex h-[48%] w-[48%] items-center justify-center overflow-hidden rounded-full border-2 shadow-inner"
             style={{ borderColor: accent || '#FF4D1C', backgroundColor: '#191816' }}
           >
-            {thumb ? (
-              <img src={thumb} alt="" width={86} height={86} decoding="async" className="h-full w-full object-cover" />
-            ) : (
-              <Disc3 className="h-8 w-8 text-[#5A564D]" />
-            )}
+            <MediaThumb
+              src={thumb}
+              width={86}
+              height={86}
+              className="h-full w-full object-cover"
+              fallbackClassName="flex h-full w-full items-center justify-center"
+              fallback={<Disc3 className="h-8 w-8 text-[#5A564D]" />}
+            />
             <span className="absolute h-2.5 w-2.5 rounded-full border border-black bg-[#F4F1EA] shadow" />
           </div>
         </div>
@@ -93,27 +97,27 @@ const OnAirTurntablePanel = React.memo(function OnAirTurntablePanel({
   isPlayingAny,
   liveAccent,
   thumb,
-  ytmPlaying,
-  smtcSession,
-  smtcSessions,
+  activeDeckSession,
+  allSourceSessions = [],
+  onSelectSource,
   onTransport,
   onSwitchTab
 }) {
-  const [livePos, setLivePos] = useState(() => Number(smtcSession?.positionSec) || 0);
+  const [livePos, setLivePos] = useState(() => Number(activeDeckSession?.positionSec) || 0);
   const [scrubSec, setScrubSec] = useState(null);
 
   useEffect(() => {
-    setLivePos(Number(smtcSession?.positionSec) || 0);
-  }, [smtcSession?.positionSec, smtcSession?.id, smtcSession?.title]);
+    setLivePos(Number(activeDeckSession?.positionSec) || 0);
+  }, [activeDeckSession?.positionSec, activeDeckSession?.id, activeDeckSession?.title]);
 
   useEffect(() => {
-    if (!smtcSession?.isPlaying || ytmPlaying) return;
+    if (!activeDeckSession?.isPlaying) return;
     let timer = null;
     const start = () => {
       if (timer || document.hidden) return;
       timer = setInterval(() => {
         setLivePos((p) => {
-          const dur = Number(smtcSession?.durationSec) || 0;
+          const dur = Number(activeDeckSession?.durationSec) || 0;
           const next = p + 1;
           return dur > 0 ? Math.min(dur, next) : next;
         });
@@ -132,10 +136,20 @@ const OnAirTurntablePanel = React.memo(function OnAirTurntablePanel({
       stop();
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [smtcSession?.isPlaying, smtcSession?.durationSec, ytmPlaying]);
+  }, [activeDeckSession?.isPlaying, activeDeckSession?.durationSec, activeDeckSession?.id]);
 
-  const duration = Number(smtcSession?.durationSec) || 0;
+  const duration = Number(activeDeckSession?.durationSec) || 0;
+  const maxSec = duration > 0 ? Math.max(1, Math.round(duration)) : 100;
   const displayedPos = scrubSec !== null ? scrubSec : livePos;
+  const clampedVal = duration > 0 ? Math.min(maxSec, Math.max(0, Math.round(displayedPos))) : 0;
+  const canSeek = Boolean(activeDeckSession?.canSeek && duration > 0);
+
+  const commitSeek = (v) => {
+    setScrubSec(null);
+    if (!canSeek) return;
+    setLivePos(v);
+    onTransport('seek', v);
+  };
 
   return (
     <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-4">
@@ -156,40 +170,55 @@ const OnAirTurntablePanel = React.memo(function OnAirTurntablePanel({
           </div>
         </div>
 
-        {smtcSession && !ytmPlaying && (
+        {activeDeckSession && (
           <div className="flex w-full items-center gap-2">
-            <span className="w-9 font-mono text-[9.5px] tabular-nums text-[#A39E93]">{formatTimeSec(displayedPos)}</span>
+            <span className="w-10 font-mono text-[9.5px] tabular-nums text-[#A39E93]">{formatTimeSec(displayedPos)}</span>
             <input
               type="range"
               min={0}
-              max={duration > 0 ? Math.max(1, Math.round(duration)) : 100}
-              value={duration > 0 ? Math.min(Math.round(duration), Math.round(displayedPos)) : 0}
-              disabled={!smtcSession?.canSeek || duration <= 0}
+              max={maxSec}
+              step={1}
+              value={clampedVal}
+              disabled={!canSeek}
+              aria-label="Track progress"
+              aria-valuetext={`${formatTimeSec(displayedPos)} of ${duration > 0 ? formatTimeSec(duration) : 'live stream'}`}
               onChange={(e) => setScrubSec(Number(e.target.value))}
-              onMouseUp={(e) => {
-                const v = Number(e.currentTarget.value);
-                setScrubSec(null);
-                if (smtcSession?.canSeek) window.signalDeck?.mediaControl?.('seek', v);
+              onPointerUp={(e) => commitSeek(Number(e.currentTarget.value))}
+              onKeyUp={(e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+                  commitSeek(Number(e.currentTarget.value));
+                }
               }}
-              className="sd-range h-1.5 flex-1 cursor-pointer"
+              className="sd-range flex-1"
+              style={{
+                '--attr-min': 0,
+                '--attr-max': maxSec,
+                '--control-value': clampedVal,
+                '--slider-fill-color': liveAccent
+              }}
             />
-            <span className="w-9 text-right font-mono text-[9.5px] tabular-nums text-[#A39E93]">
+            <span className="w-10 text-right font-mono text-[9.5px] tabular-nums text-[#A39E93]">
               {duration > 0 ? formatTimeSec(duration) : 'LIVE'}
             </span>
           </div>
         )}
 
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => onTransport('prev')} className="hw-key flex h-10 w-10 items-center justify-center"><SkipBack className="h-4 w-4" /></button>
+          <button type="button" onClick={() => onTransport('prev')} className="hw-key flex h-10 w-10 items-center justify-center" aria-label="Previous track">
+            <SkipBack className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={() => onTransport('playPause')}
             className="flex h-10 w-16 items-center justify-center border border-black text-[#0E0E0D] shadow-[0_2px_0_rgba(0,0,0,0.9)] transition hover:brightness-110"
             style={{ backgroundColor: liveAccent }}
+            aria-label={isPlayingAny ? 'Pause' : 'Play'}
           >
             {isPlayingAny ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
           </button>
-          <button type="button" onClick={() => onTransport('next')} className="hw-key flex h-10 w-10 items-center justify-center"><SkipForward className="h-4 w-4" /></button>
+          <button type="button" onClick={() => onTransport('next')} className="hw-key flex h-10 w-10 items-center justify-center" aria-label="Next track">
+            <SkipForward className="h-4 w-4" />
+          </button>
         </div>
 
         <div className="w-full pt-1">
@@ -197,19 +226,19 @@ const OnAirTurntablePanel = React.memo(function OnAirTurntablePanel({
         </div>
       </div>
 
-      {smtcSessions.length > 0 && (
+      {allSourceSessions.length > 0 && (
         <div className="hw-well p-3">
           <div className="mb-2 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#8E897E]">
-            Detected System Media Sources
+            Active Media Sources
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {smtcSessions.map((s) => {
-              const active = s.id === smtcSession?.id;
+            {allSourceSessions.map((s) => {
+              const active = s.id === activeDeckSession?.id;
               return (
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => window.signalDeck?.selectMediaSession?.(s.id)}
+                  onClick={() => onSelectSource?.(s)}
                   className={`inline-flex items-center gap-1.5 border px-2 py-1 font-mono text-[9px] font-bold uppercase ${
                     active ? 'text-[#0E0E0D]' : 'border-[#35322E] bg-[#171614] text-[#B5B0A5]'
                   }`}
