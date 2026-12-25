@@ -1,0 +1,73 @@
+name: Publish Web OTA Bundle
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "public/**"
+      - "vite.config.*"
+      - "tailwind.config.*"
+      - "postcss.config.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-ota:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Package SignalDeck-web.zip & compute SHA-256 manifest
+        run: |
+          mkdir -p ota-out
+          (cd dist && zip -qr ../ota-out/SignalDeck-web.zip .)
+          SHA=$(sha256sum ota-out/SignalDeck-web.zip | awk '{print $1}')
+          PKG_VER=$(node -p "require('./package.json').version")
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          UPDATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          MIN_NATIVE=$(node -e "const fs=require('fs');const g=fs.readFileSync('android/app/build.gradle','utf8');const m=g.match(/versionCode\s+(\d+)/);console.log(m?Number(m[1]):10100);")
+          cat > ota-out/ota-manifest.json <<EOF
+          {
+            "appVersion": "${PKG_VER}",
+            "webVersion": "${PKG_VER}",
+            "commit": "${SHORT_SHA}",
+            "webBundleUrl": "https://github.com/turantoprakbilge/signaldeck/releases/download/ota-web-latest/SignalDeck-web.zip",
+            "webBundleSha256": "${SHA}",
+            "minNativeVersionCode": ${MIN_NATIVE},
+            "updatedAt": "${UPDATED_AT}",
+            "notes": "Auto-built Web OTA bundle from commit ${SHORT_SHA}."
+          }
+          EOF
+          cat ota-out/ota-manifest.json
+
+      - name: Publish ota-web-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view ota-web-latest >/dev/null 2>&1; then
+            gh release upload ota-web-latest ota-out/SignalDeck-web.zip ota-out/ota-manifest.json --clobber
+          else
+            gh release create ota-web-latest ota-out/SignalDeck-web.zip ota-out/ota-manifest.json \
+              --title "SignalDeck Web OTA (Latest)" \
+              --notes "Rolling SHA-256 verified Web OTA bundle automatically updated on push to main." \
+              --prerelease
+          fi

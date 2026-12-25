@@ -1,8 +1,9 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 
 const VERSIONS_URL = 'https://turantoprakbilge.github.io/DeckApps/versions.json';
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const PUBLIC_OTA_MANIFEST_URL = 'https://github.com/turantoprakbilge/signaldeck/releases/download/ota-web-latest/ota-manifest.json';
+const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const MANAGED_STORES = new Set([
   'com.android.vending',
   'com.sec.android.app.samsungapps',
@@ -13,9 +14,21 @@ const MANAGED_STORES = new Set([
   'com.looker.droidify',
 ]);
 
+const AppUpdaterNative = registerPlugin('AppUpdater');
+
+export function compareSemver(a, b) {
+  const clean = (v) => String(v || '0.0.0').replace(/^v/i, '').split('-')[0].split('.').map((x) => Number(x) || 0);
+  const pa = clean(a);
+  const pb = clean(b);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
 function getInstallerPackage() {
   try {
-    return String(window?.DeckUpdateBridge?.getInstallerPackage?.() || '').trim();
+    return String((window)?.DeckUpdateBridge?.getInstallerPackage?.() || '').trim();
   } catch {
     return '';
   }
@@ -24,13 +37,31 @@ function getInstallerPackage() {
 function openDownloadUrl(url) {
   if (!url || !url.startsWith('https://')) return;
   try {
-    if (window?.DeckUpdateBridge?.openExternalUrl?.(url)) return;
+    if ((window)?.DeckUpdateBridge?.openExternalUrl?.(url)) return;
   } catch {}
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-function mountUpdateBanner(appSlug, info) {
-  if (document.getElementById('deck-update-banner')) return;
+async function fetchJsonNative(url) {
+  try {
+    const res = await AppUpdaterNative.fetchJson({ url });
+    return JSON.parse(res.body);
+  } catch {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 7000);
+    try {
+      const resp = await fetch(`${url}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store', signal: ctrl.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return await resp.json();
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+function mountBanner(appSlug, opts) {
+  const existing = document.getElementById('deck-update-banner');
+  if (existing) existing.remove();
 
   const bar = document.createElement('div');
   bar.id = 'deck-update-banner';
@@ -47,11 +78,11 @@ function mountUpdateBanner(appSlug, info) {
     justifyContent: 'space-between',
     gap: '10px',
     padding: '10px 12px',
-    borderRadius: '10px',
-    background: '#161513',
-    color: '#F5F1E9',
-    border: '1px solid rgba(255, 77, 28, 0.55)',
-    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.38)',
+    borderRadius: '12px',
+    background: '#111827',
+    color: '#F8FAFC',
+    border: opts.kind === 'rollback' ? '1px solid rgba(244,63,94,0.55)' : '1px solid rgba(56,189,248,0.5)',
+    boxShadow: '0 10px 28px rgba(0,0,0,0.42)',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     fontSize: '13px',
     lineHeight: '1.35',
@@ -59,39 +90,63 @@ function mountUpdateBanner(appSlug, info) {
 
   const left = document.createElement('div');
   Object.assign(left.style, { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0', flex: '1' });
-
   const title = document.createElement('div');
   title.style.fontWeight = '700';
-  title.textContent = `Yeni sürüm: v${info.version} çıktı`;
+  title.textContent = opts.kind === 'web-ota'
+    ? `Hızlı OTA hazır: v${opts.version}`
+    : opts.kind === 'rollback'
+      ? `Güvenli sürüme dönüldü (v${opts.version})`
+      : `Yeni sürüm: v${opts.version} (APK)`;
 
   const sub = document.createElement('div');
   Object.assign(sub.style, {
     fontSize: '11.5px',
-    color: '#C5BEB1',
+    color: '#CBD5E1',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   });
-  sub.textContent = info.notes || 'Güncellemek için dokunun (verileriniz korunur).';
+  sub.textContent = opts.notes || (opts.kind === 'web-ota'
+    ? 'APK kurmadan anında uygulanır.'
+    : 'Uygulama içinden güncellenir (verileriniz korunur).');
   left.append(title, sub);
 
   const actions = document.createElement('div');
   Object.assign(actions.style, { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: '0' });
 
-  const dlBtn = document.createElement('button');
-  dlBtn.type = 'button';
-  dlBtn.textContent = 'İndir';
-  Object.assign(dlBtn.style, {
-    background: '#FF4D1C',
-    color: '#FFFFFF',
-    border: 'none',
-    borderRadius: '7px',
-    padding: '7px 12px',
-    fontWeight: '700',
-    fontSize: '12.5px',
-    cursor: 'pointer',
-  });
-  dlBtn.addEventListener('click', () => openDownloadUrl(info.apkUrl || info.releaseUrl));
+  if (opts.onApply) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = opts.kind === 'web-ota' ? 'Güncelle' : 'İndir & Kur';
+    Object.assign(btn.style, {
+      background: '#0EA5E9',
+      color: '#FFFFFF',
+      border: 'none',
+      borderRadius: '8px',
+      padding: '7px 12px',
+      fontWeight: '700',
+      fontSize: '12.5px',
+      cursor: 'pointer',
+    });
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'İndiriliyor…';
+      const listener = await AppUpdaterNative.addListener('otaProgress', (ev) => {
+        if (typeof ev?.percent === 'number') btn.textContent = `%${ev.percent}`;
+      }).catch(() => null);
+      try {
+        await opts.onApply?.();
+        bar.remove();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Tekrar Dene';
+        sub.textContent = err?.message || 'Güncelleme başarısız.';
+      } finally {
+        if (listener) listener.remove().catch(() => {});
+      }
+    });
+    actions.append(btn);
+  }
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
@@ -99,9 +154,9 @@ function mountUpdateBanner(appSlug, info) {
   closeBtn.textContent = '×';
   Object.assign(closeBtn.style, {
     background: 'transparent',
-    color: '#B8B1A5',
-    border: '1px solid rgba(245, 241, 233, 0.2)',
-    borderRadius: '7px',
+    color: '#94A3B8',
+    border: '1px solid rgba(148,163,184,0.35)',
+    borderRadius: '8px',
     width: '28px',
     height: '28px',
     fontSize: '16px',
@@ -109,25 +164,52 @@ function mountUpdateBanner(appSlug, info) {
     cursor: 'pointer',
   });
   closeBtn.addEventListener('click', () => {
-    try { localStorage.setItem(`deck_upd_dismissed_${appSlug}`, String(info.versionCode)); } catch {}
+    try { localStorage.setItem(`deck_upd_dismissed_${appSlug}`, `${opts.kind}:${opts.version}`); } catch {}
     bar.remove();
   });
 
-  actions.append(dlBtn, closeBtn);
+  actions.append(closeBtn);
   bar.append(left, actions);
   document.body.appendChild(bar);
 }
 
-export async function checkDeckAppUpdate(appSlug, { force = false } = {}) {
+export async function checkDeckAppUpdate(
+  appSlug,
+  options = {},
+) {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null;
 
   const installer = getInstallerPackage();
   if (installer && MANAGED_STORES.has(installer)) return null;
 
+  const force = Boolean(options.force);
   const cacheKey = `deck_upd_cache_${appSlug}`;
   const dismissedKey = `deck_upd_dismissed_${appSlug}`;
-  let manifest = null;
 
+  // Confirm healthy boot (disarms crash rollback for any active OTA bundle)
+  AppUpdaterNative.notifyAppReady().catch(() => {});
+
+  let localBuild = 0;
+  let currentWebVersion = '0.0.0';
+  let lastRollback = undefined;
+  try {
+    const info = await AppUpdaterNative.getAppInfo();
+    localBuild = Number(info.versionCode) || 0;
+    currentWebVersion = info.webVersion || info.versionName || '0.0.0';
+    lastRollback = info.lastRollbackVersion;
+  } catch {
+    try {
+      const capInfo = await CapApp.getInfo();
+      localBuild = Number.parseInt(String(capInfo?.build || '0'), 10) || 0;
+      currentWebVersion = capInfo?.version || '0.0.0';
+    } catch { return null; }
+  }
+
+  if (lastRollback) {
+    mountBanner(appSlug, { kind: 'rollback', version: lastRollback, versionCode: localBuild, notes: 'Önceki OTA paketi başlatılamadı; APK içindeki güvenli sürüme dönüldü.' });
+  }
+
+  let manifest = null;
   try {
     const raw = localStorage.getItem(cacheKey);
     if (raw && !force) {
@@ -139,38 +221,81 @@ export async function checkDeckAppUpdate(appSlug, { force = false } = {}) {
   } catch {}
 
   if (!manifest) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 6000);
     try {
-      const res = await fetch(`${VERSIONS_URL}?t=${Math.floor(Date.now() / 3600000)}`, {
-        cache: 'no-store',
-        signal: ctrl.signal,
-      });
-      if (!res.ok) return null;
-      manifest = await res.json();
+      manifest = await fetchJsonNative(VERSIONS_URL);
       try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: manifest })); } catch {}
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
+    } catch {}
   }
 
-  const remote = manifest?.apps?.[appSlug];
-  if (!remote || !remote.versionCode) return null;
+  const remote = manifest?.apps?.[appSlug] || null;
+  let webOta = remote?.webBundleUrl ? remote : null;
 
-  let localBuild = 0;
-  try {
-    const appInfo = await CapApp.getInfo();
-    localBuild = Number.parseInt(String(appInfo?.build || '0'), 10) || 0;
-  } catch {
-    return null;
+  if (PUBLIC_OTA_MANIFEST_URL) {
+    try {
+      const pubOta = await fetchJsonNative(PUBLIC_OTA_MANIFEST_URL);
+      const pubVer = pubOta?.webVersion || pubOta?.appVersion || '0.0.0';
+      const curVer = webOta?.webVersion || webOta?.version || '0.0.0';
+      if (pubOta?.webBundleUrl && (!webOta || compareSemver(pubVer, curVer) > 0)) {
+        webOta = pubOta;
+      }
+    } catch {}
   }
 
-  if (remote.versionCode > localBuild) {
+  const webVer = webOta?.webVersion || webOta?.appVersion || '';
+  const hasValidWebOta = Boolean(
+    webOta?.webBundleUrl &&
+    /^[a-f0-9]{64}$/i.test(String(webOta?.webBundleSha256 || '')) &&
+    compareSemver(webVer, currentWebVersion) > 0 &&
+    Number(webOta?.minNativeVersionCode || 0) <= localBuild
+  );
+
+  if (hasValidWebOta && webOta?.webBundleUrl && webOta?.webBundleSha256) {
     const dismissed = localStorage.getItem(dismissedKey);
-    if (force || dismissed !== String(remote.versionCode)) {
-      mountUpdateBanner(appSlug, remote);
+    if (force || dismissed !== `web-ota:${webVer}`) {
+      mountBanner(appSlug, {
+        kind: 'web-ota',
+        version: webVer,
+        versionCode: localBuild,
+        notes: webOta.notes,
+        onApply: async () => {
+          await AppUpdaterNative.applyWebUpdate({
+            url: webOta.webBundleUrl,
+            sha256: webOta.webBundleSha256,
+            version: webVer,
+            minNativeVersionCode: Number(webOta.minNativeVersionCode || 0),
+            reloadNow: true,
+          });
+        },
+      });
+    }
+    return remote;
+  }
+
+  if (remote && remote.versionCode > localBuild) {
+    const dismissed = localStorage.getItem(dismissedKey);
+    if (force || dismissed !== `apk:${remote.version}`) {
+      mountBanner(appSlug, {
+        kind: 'apk',
+        version: remote.version,
+        versionCode: remote.versionCode,
+        notes: remote.notes,
+        onApply: async () => {
+          const url = remote.apkUrl || remote.releaseUrl;
+          if (!url) return;
+          if (url.endsWith('.apk')) {
+            const res = await AppUpdaterNative.downloadAndInstallApk({
+              url,
+              sha256: remote.apkSha256 || '',
+              version: remote.version,
+            });
+            if (res?.status === 'NEEDS_PERMISSION') {
+              throw new Error('Bilinmeyen kaynaklardan yükleme izni verip tekrar dokunun.');
+            }
+          } else {
+            openDownloadUrl(url);
+          }
+        },
+      });
     }
     return remote;
   }
@@ -179,6 +304,8 @@ export async function checkDeckAppUpdate(appSlug, { force = false } = {}) {
 
 export function scheduleDeckUpdateCheck(appSlug) {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
-  try { window.__deckCheckUpdate = () => checkDeckAppUpdate(appSlug, { force: true }); } catch {}
-  setTimeout(() => { checkDeckAppUpdate(appSlug).catch(() => {}); }, 2500);
+  try { (window).__deckCheckUpdate = () => checkDeckAppUpdate(appSlug, { force: true }); } catch {}
+  // Disarm rollback promptly on boot even before remote check runs
+  AppUpdaterNative.notifyAppReady().catch(() => {});
+  window.setTimeout(() => { checkDeckAppUpdate(appSlug).catch(() => {}); }, 2200);
 }

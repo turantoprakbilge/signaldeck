@@ -11,10 +11,17 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
-        if (this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().addJavascriptInterface(new DeckUpdateBridge(), "DeckUpdateBridge");
-            this.bridge.getWebView().addJavascriptInterface(new DeckSecureVault(this), "DeckSecureVault");
+        if (this.bridge != null) {
+            String otaPath = AppUpdaterPlugin.prepareStartupBundlePath(this);
+            if (otaPath != null) {
+                this.bridge.setServerBasePath(otaPath);
+            }
+            if (this.bridge.getWebView() != null) {
+                this.bridge.getWebView().addJavascriptInterface(new DeckUpdateBridge(), "DeckUpdateBridge");
+                this.bridge.getWebView().addJavascriptInterface(new DeckSecureVault(this), "DeckSecureVault");
+            }
         }
     }
 
