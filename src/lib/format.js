@@ -23,8 +23,24 @@ export const ORG_COLORS = {
   Other: '#9CA3AF'
 };
 
+function hexLuminance(hex) {
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  const r = parseInt(h.slice(0, 2), 16) / 255;
+  const g = parseInt(h.slice(2, 4), 16) / 255;
+  const b = parseInt(h.slice(4, 6), 16) / 255;
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
 export function getOrgColor(org, fallback) {
-  if (fallback && /^#/.test(fallback)) return fallback;
+  if (fallback && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(fallback)) {
+    const lum = hexLuminance(fallback);
+    // Avoid near-black brand hexes (e.g. OpenAI #000/#1f1f1f) vanishing on dark hardware decks.
+    if (lum !== null && lum >= 0.14) return fallback;
+  }
   return ORG_COLORS[org] || ORG_COLORS.Other;
 }
 

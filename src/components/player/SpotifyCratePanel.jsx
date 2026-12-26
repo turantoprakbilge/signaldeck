@@ -26,7 +26,7 @@ const SpotifyPresetRow = React.memo(function SpotifyPresetRow({ item, active, on
         />
         <div className="min-w-0">
           <div className="truncate text-[11.5px] font-semibold text-[#F4F1EA]">{item.title}</div>
-          <div className="truncate font-mono text-[8.5px] uppercase text-[#8E897E]">{item.subtitle || item.type}</div>
+          <div className="truncate font-mono text-[9px] uppercase text-[#9E988C]">{item.subtitle || item.type}</div>
         </div>
       </button>
       <div className="flex shrink-0 items-center gap-0.5">
@@ -34,7 +34,7 @@ const SpotifyPresetRow = React.memo(function SpotifyPresetRow({ item, active, on
           <button
             type="button"
             onClick={() => window.signalDeck?.launchMediaApp?.('spotify', item.url, 'app')}
-            className="p-1 text-[#7D786E] hover:text-[#1DB954]"
+            className="p-1 text-[#9E988C] hover:text-[#1DB954]"
             title="Open full playlist in Spotify"
             aria-label={`Open ${item.title} in Spotify`}
           >
@@ -45,7 +45,7 @@ const SpotifyPresetRow = React.memo(function SpotifyPresetRow({ item, active, on
           <button
             type="button"
             onClick={() => onRemove(item)}
-            className="p-1 text-[#7D786E] hover:text-[#FF4D1C]"
+            className="p-1 text-[#9E988C] hover:text-[#FF7A4D]"
             title="Remove"
             aria-label={`Remove ${item.title}`}
           >
@@ -132,7 +132,7 @@ const SpotifyCratePanel = React.memo(function SpotifyCratePanel({
   };
 
   return (
-    <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-2.5 overflow-y-auto bg-[#111110] p-3">
+    <div className="sd-panel-fade hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-2.5 overflow-y-auto bg-[#111110] p-3">
       <div className="hw-well sd-contain-widget shrink-0 overflow-hidden p-1.5">
         <iframe
           key={spotifyEmbed}
@@ -171,15 +171,15 @@ const SpotifyCratePanel = React.memo(function SpotifyCratePanel({
             type="text"
             value={spotifyInput}
             onChange={(e) => setSpotifyInput(e.target.value)}
-            placeholder="open.spotify.com/playlist/... or spotify:..."
-            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10px] text-[#F4F1EA] placeholder-[#656056] outline-none focus:border-[#1DB954]"
+            placeholder="open.spotify.com/playlist/… or spotify:…"
+            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-2 font-mono text-[11px] text-[#F4F1EA] placeholder-[#8E897E] outline-none focus:border-[#1DB954]"
           />
           <button
             type="submit"
             disabled={spotifyBusy}
-            className="hw-key px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#1DB954]"
+            className="hw-key px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#34D399]"
           >
-            {spotifyBusy ? '...' : 'PLAY'}
+            {spotifyBusy ? '…' : 'PLAY'}
           </button>
           <button
             type="button"

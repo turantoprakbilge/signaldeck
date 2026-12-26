@@ -419,7 +419,8 @@ function createMainWindow() {
   mainWindow.on('hide', syncMediaBridgePolling);
   mainWindow.on('minimize', syncMediaBridgePolling);
 
-  loadWindowContent(mainWindow, '');
+  const initTheme = config.theme === 'carbon' ? 'carbon' : 'broadsheet';
+  loadWindowContent(mainWindow, `theme=${initTheme}`);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -532,7 +533,8 @@ function createFloatingWidget(type) {
     win.setOpacity(Math.max(0.4, Math.min(1, wCfg.opacity)));
   }
 
-  loadWindowContent(win, `widget=${type}`);
+  const initTheme = loadConfig().theme === 'carbon' ? 'carbon' : 'broadsheet';
+  loadWindowContent(win, `widget=${type}&theme=${initTheme}`);
 
   win.once('ready-to-show', () => {
     if (!isSmokeTest) {

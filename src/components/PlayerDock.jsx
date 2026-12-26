@@ -1,4 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAnimatedPresence } from '../lib/useAnimatedPresence';
+import CollapsePanel from './CollapsePanel';
 import {
   Play,
   Pause,
@@ -89,7 +91,7 @@ const WebviewErrorOverlay = React.memo(function WebviewErrorOverlay({ label, err
         <button
           type="button"
           onClick={onRetry}
-          className="border border-[#FF4D1C] bg-[#FF4D1C] px-3 py-1.5 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
+          className="border border-[#BF320B] bg-[#BF320B] px-3 py-1.5 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
         >
           Retry
         </button>
@@ -133,7 +135,7 @@ const PremiumCompanionCard = React.memo(function PremiumCompanionCard({
       ];
 
   return (
-    <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-4">
+    <div className="sd-panel-fade hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-4">
       <div className="hw-well space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em]" style={{ color: accent }}>
@@ -153,7 +155,7 @@ const PremiumCompanionCard = React.memo(function PremiumCompanionCard({
           type="button"
           onClick={() => onLaunch(lastUrl || quickLinks[0].url, title)}
           className="flex w-full items-center justify-center gap-2 border border-black px-3 py-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#FAF7F0] shadow-[0_2px_0_rgba(0,0,0,0.85)] transition hover:brightness-110"
-          style={{ backgroundColor: accent }}
+          style={{ backgroundColor: isYtm ? '#C80028' : '#BF320B' }}
         >
           <ExternalLink className="h-3.5 w-3.5" />
           Open Signed-In {isYtm ? 'YT Music' : 'YouTube'} in {browserName}
@@ -247,7 +249,7 @@ const NowPlayingFooter = React.memo(function NowPlayingFooter({
           <div className="truncate font-mono text-[10px] font-semibold text-[#F4F1EA]">
             {displayTitle}
           </div>
-          <div className="truncate font-mono text-[8.5px] text-[#8E897E]">
+          <div className="truncate font-mono text-[9px] text-[#9E988C]">
             {muted ? `MUTED · ${displaySub}` : displaySub}
           </div>
         </div>
@@ -350,6 +352,8 @@ const PlayerDock = React.memo(function PlayerDock({
   const [showYtLoginNotice, setShowYtLoginNotice] = useState(false);
   const [chromeUA, setChromeUA] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [renderedToast, setRenderedToast] = useState('');
+  const { mounted: toastMounted, state: toastState } = useAnimatedPresence(Boolean(statusMsg), 190);
   const [muted, setMuted] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState(null);
   const [ytmError, setYtmError] = useState(null);
@@ -432,6 +436,7 @@ const PlayerDock = React.memo(function PlayerDock({
   }, [mountedViews.youtube, ytVisible, ytInfo.playing]);
 
   const flash = useCallback((msg) => {
+    setRenderedToast(msg);
     setStatusMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setStatusMsg((cur) => (cur === msg ? '' : cur)), 2400);
@@ -1228,12 +1233,13 @@ const PlayerDock = React.memo(function PlayerDock({
                   <button
                     key={t.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => switchTab(t.id)}
-                    className="flex h-7 shrink-0 items-center gap-1 px-1.5 font-mono text-[8.5px] font-bold uppercase tracking-[0.06em] transition-colors"
+                    className="sd-dock-tab flex h-8 shrink-0 items-center gap-1.5 px-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.06em]"
                     style={
                       active
                         ? { backgroundColor: t.color, color: '#0E0E0D', border: `1px solid ${t.color}` }
-                        : { backgroundColor: '#1B1A18', color: '#A39E93', border: '1px solid #2F2D29' }
+                        : { backgroundColor: '#1B1A18', color: '#B5B0A5', border: '1px solid #35322E' }
                     }
                     title={t.label}
                   >
@@ -1292,6 +1298,7 @@ const PlayerDock = React.memo(function PlayerDock({
                   )}
                   <button
                     type="button"
+                    aria-pressed={ytmMode === 'library'}
                     onClick={() => onUpdateConfig?.({ media: { ytmMode: 'library' } })}
                     className={`hw-key flex items-center gap-1 px-1.5 py-1 font-mono text-[8.5px] font-bold uppercase ${
                       ytmMode === 'library' ? '!border-[#FF0033] !bg-[#FF0033]/20 !text-[#FAF7F0]' : 'text-[#F4F1EA]'
@@ -1304,6 +1311,7 @@ const PlayerDock = React.memo(function PlayerDock({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={ytmMode === 'app'}
                     onClick={() => onUpdateConfig?.({ media: { ytmMode: 'app' } })}
                     className={`hw-key flex items-center gap-1 px-1.5 py-1 font-mono text-[8.5px] font-bold uppercase ${
                       ytmMode === 'app' ? '!border-[#FF0033] !bg-[#FF0033]/20 !text-[#FAF7F0]' : ''
@@ -1364,6 +1372,7 @@ const PlayerDock = React.memo(function PlayerDock({
                   )}
                   <button
                     type="button"
+                    aria-pressed={ytMode === 'feed'}
                     onClick={() => onUpdateConfig?.({ media: { ytMode: 'feed' } })}
                     className={`hw-key flex items-center gap-1 px-2 py-1 font-mono text-[8.5px] font-bold uppercase ${
                       ytMode === 'feed' ? '!border-[#FF4D1C] !bg-[#FF4D1C]/20 !text-[#FAF7F0]' : ''
@@ -1375,6 +1384,7 @@ const PlayerDock = React.memo(function PlayerDock({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={ytMode === 'app'}
                     onClick={() => onUpdateConfig?.({ media: { ytMode: 'app' } })}
                     className={`hw-key flex items-center gap-1 px-2 py-1 font-mono text-[8.5px] font-bold uppercase ${
                       ytMode === 'app' ? '!border-[#FF4D1C] !bg-[#FF4D1C]/20 !text-[#FAF7F0]' : ''
@@ -1470,9 +1480,14 @@ const PlayerDock = React.memo(function PlayerDock({
             )}
           </div>
 
-          {statusMsg && (
-            <div className="border-t border-[#2B2926] bg-[#1E1C19] px-3 py-1 font-mono text-[9px] text-[#10B981]">
-              {statusMsg}
+          {toastMounted && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-state={toastState}
+              className="sd-toast border-t border-[#2B2926] bg-[#1E1C19] px-3 py-1 font-mono text-[9px] text-[#10B981]"
+            >
+              {renderedToast}
             </div>
           )}
         </div>
@@ -1517,7 +1532,7 @@ const PlayerDock = React.memo(function PlayerDock({
                   <button
                     type="button"
                     onClick={() => window.signalDeck?.openExternal?.(initialYtmUrl || 'https://music.youtube.com/')}
-                    className="flex items-center gap-1.5 border border-[#FF0033] bg-[#FF0033] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0]"
+                    className="flex items-center gap-1.5 border border-[#C80028] bg-[#C80028] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     Open YT Music
@@ -1538,7 +1553,7 @@ const PlayerDock = React.memo(function PlayerDock({
               />
             ) : (
               <>
-                {(ytmInfo.signedIn === false || showPremiumPrompt) && !ytmInfo.lightBg && (
+                <CollapsePanel open={(ytmInfo.signedIn === false || showPremiumPrompt) && !ytmInfo.lightBg} exitDurationMs={230}>
                   <div className="flex shrink-0 flex-col gap-1.5 border-b border-[#3A1A20] bg-[#1A1113] px-3 py-2">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-mono text-[8.5px] leading-snug text-[#F4D6DC]">
@@ -1575,7 +1590,7 @@ const PlayerDock = React.memo(function PlayerDock({
                       </button>
                     </div>
                   </div>
-                )}
+                </CollapsePanel>
                 <webview
                   ref={ytmWvRef}
                   src={initialYtmUrl}
@@ -1673,6 +1688,7 @@ const PlayerDock = React.memo(function PlayerDock({
                 <div className="mt-auto flex flex-wrap items-center justify-center gap-2 border-t border-[#2B2926] bg-[#151513] p-3">
                   <button
                     type="button"
+                    aria-pressed={ytMode === 'feed'}
                     onClick={() => onUpdateConfig?.({ media: { ytMode: 'feed' } })}
                     className="hw-key flex items-center gap-1.5 px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FF4D1C]"
                   >
@@ -1682,7 +1698,7 @@ const PlayerDock = React.memo(function PlayerDock({
                   <button
                     type="button"
                     onClick={() => window.signalDeck?.openExternal?.(initialYtUrl || 'https://www.youtube.com/')}
-                    className="flex items-center gap-1.5 border border-[#FF4D1C] bg-[#FF4D1C] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0]"
+                    className="flex items-center gap-1.5 border border-[#BF320B] bg-[#BF320B] px-3 py-2 font-mono text-[9.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     Open YouTube
@@ -1703,7 +1719,7 @@ const PlayerDock = React.memo(function PlayerDock({
               />
             ) : (
               <>
-                {showYtLoginNotice && (
+                <CollapsePanel open={showYtLoginNotice} exitDurationMs={230}>
                   <div className="flex shrink-0 flex-col gap-2 border-b border-[#4A251B] bg-[#1C1311] px-3 py-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="font-mono text-[9px] leading-snug text-[#F4D9D0]">
@@ -1740,7 +1756,7 @@ const PlayerDock = React.memo(function PlayerDock({
                       </button>
                     </div>
                   </div>
-                )}
+                </CollapsePanel>
                 <webview
                   ref={ytWvRef}
                   src={initialYtUrl}

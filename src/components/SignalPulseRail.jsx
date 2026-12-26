@@ -34,18 +34,18 @@ export default function SignalPulseRail({
         </span>
       </button>
 
-      <div className="sd-counts-pill hidden lg:flex">
+      <div className="sd-counts-pill hidden whitespace-nowrap text-[9.5px] tabular-nums min-[1520px]:flex">
         <span className="sd-live-dot" aria-hidden="true" />
         <span>{modelCount} Models · {assetCount} Assets · {newsCount} Briefs · {videoCount} Videos</span>
       </div>
 
       <button
         type="button"
-        className="sd-synth-btn"
+        className="sd-synth-btn shrink-0 whitespace-nowrap text-[9.5px]"
         onClick={onSynthesize}
         title="Synthesize top AI model, market mover & headline with AI (Ctrl+K)"
       >
-        <Sparkles className="h-3 w-3 shrink-0" />
+        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>Synthesize</span>
       </button>
     </div>

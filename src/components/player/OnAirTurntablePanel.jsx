@@ -9,7 +9,7 @@ const StereoVuMeter = React.memo(function StereoVuMeter({ playing, accent }) {
     <div className="flex flex-col gap-1" aria-hidden="true">
       {['L', 'R'].map((ch, rowIdx) => (
         <div key={ch} className="flex items-center gap-1.5">
-          <span className="w-2.5 font-mono text-[8px] font-bold text-[#6F6A60]">{ch}</span>
+          <span className="w-2.5 font-mono text-[8px] font-bold text-[#9E988C]">{ch}</span>
           <div className="flex flex-1 items-center gap-[3px]">
             {Array.from({ length: bars }).map((_, i) => {
               const segColor = i >= 10 ? '#FF4D1C' : i >= 7 ? '#F59E0B' : accent || '#10B981';
@@ -152,7 +152,7 @@ const OnAirTurntablePanel = React.memo(function OnAirTurntablePanel({
   };
 
   return (
-    <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-4">
+    <div className="sd-panel-fade hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-4">
       <div className="hw-well sd-contain-widget flex flex-col items-center gap-4 p-5">
         <TurntablePlatter
           isPlaying={isPlayingAny}

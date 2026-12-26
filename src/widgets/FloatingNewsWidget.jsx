@@ -73,18 +73,22 @@ export default function FloatingNewsWidget() {
           </div>
           <div className="no-drag flex items-center gap-0.5">
             <button
+              type="button"
               onClick={() => window.signalDeck?.windowControl('open-main')}
-              className="p-1 opacity-60 transition hover:opacity-100"
+              className="p-1 opacity-70 transition hover:opacity-100"
+              aria-label="Open SignalDeck"
               title="Open SignalDeck"
             >
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => window.signalDeck?.windowControl('close-widget')}
-              className="p-1 opacity-60 transition hover:text-[#FF4D1C] hover:opacity-100"
+              className="p-1 opacity-70 transition hover:sd-text-accent hover:opacity-100"
+              aria-label="Hide floating widget"
               title="Hide floating widget"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -93,12 +97,12 @@ export default function FloatingNewsWidget() {
         <div className="flex-1 overflow-y-auto px-3.5 py-2.5">
           {!current ? (
             <div className="py-8 text-center font-mono text-[10px]" style={{ color: 'var(--sd-ink-muted)' }}>
-              Awaiting Antigravity summaries...
+              Awaiting Antigravity summaries…
             </div>
           ) : (
             <div key={current.id} className="animate-fade-in">
               <div
-                className="mb-1 font-mono text-[8.5px] uppercase tracking-[0.12em]"
+                className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em]"
                 style={{ color: 'var(--sd-ink-muted)' }}
               >
                 {current.category} · {current.source} · {formatRelativeTime(current.publishedAt)}

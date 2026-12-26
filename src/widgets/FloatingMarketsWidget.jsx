@@ -103,7 +103,7 @@ export default function FloatingMarketsWidget() {
               <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
                 MKTS // LIVE
               </div>
-              <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-[#8E897E]">
+              <div className="font-mono text-[9px] uppercase tracking-[0.09em] text-[#9E988C]">
                 Crypto &amp; Equities Tape
               </div>
             </div>
@@ -111,25 +111,31 @@ export default function FloatingMarketsWidget() {
 
           <div className="no-drag flex items-center gap-1">
             <button
+              type="button"
               onClick={handlePing}
-              className="p-1 text-[#8E897E] transition hover:text-[#10B981]"
+              className="p-1 text-[#9E988C] transition hover:text-[#34D399]"
+              aria-label="Refresh quotes"
               title="Refresh quotes"
             >
-              <RefreshCw className={`h-3 w-3 ${pinging ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3 w-3 ${pinging ? 'animate-spin' : ''}`} aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => window.signalDeck?.windowControl('open-main')}
-              className="p-1 text-[#8E897E] transition hover:text-[#F4F1EA]"
+              className="p-1 text-[#9E988C] transition hover:text-[#F4F1EA]"
+              aria-label="Open SignalDeck"
               title="Open SignalDeck"
             >
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => window.signalDeck?.windowControl('close-widget')}
-              className="p-1 text-[#8E897E] transition hover:text-[#FF4D1C]"
+              className="p-1 text-[#9E988C] transition hover:text-[#FF7A4D]"
+              aria-label="Hide markets widget"
               title="Hide markets widget"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -152,10 +158,10 @@ export default function FloatingMarketsWidget() {
           ))}
         </div>
 
-        <div className="hw-scroll flex-1 divide-y divide-[#22201D] overflow-y-auto px-3">
+        <div key={tab} className="sd-panel-fade hw-scroll flex-1 divide-y divide-[#22201D] overflow-y-auto px-3">
           {rows.length === 0 ? (
-            <div className="py-10 text-center font-mono text-[10px] text-[#7D786E]">
-              Awaiting quotes...
+            <div className="py-10 text-center font-mono text-[10px] text-[#9E988C]">
+              Awaiting quotes…
             </div>
           ) : (
             rows.map((r) => {
@@ -174,7 +180,7 @@ export default function FloatingMarketsWidget() {
                     <span className="font-mono text-[10.5px] font-bold text-[#F4F1EA]">
                       {r.sym}
                     </span>
-                    <span className="truncate font-mono text-[8.5px] text-[#7D786E]">
+                    <span className="truncate font-mono text-[8.5px] text-[#9E988C]">
                       {r.name}
                     </span>
                   </div>

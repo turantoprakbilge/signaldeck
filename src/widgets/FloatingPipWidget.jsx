@@ -66,8 +66,8 @@ export default function FloatingPipWidget() {
         </div>
       </div>
       {/* Native Electron WebContentsView (loopback HTTP origin) attaches directly below y=36 */}
-      <div className="flex flex-1 items-center justify-center bg-black font-mono text-[10px] text-[#6F6A60]">
-        Loading theater stream...
+      <div className="flex flex-1 items-center justify-center bg-black font-mono text-[10px] text-[#9E988C]">
+        Loading theater stream…
       </div>
     </div>
   );

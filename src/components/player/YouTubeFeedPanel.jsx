@@ -29,7 +29,7 @@ const YouTubeFeedCard = React.memo(function YouTubeFeedCard({ video, deferred, o
         <div className="line-clamp-2 text-[11px] font-semibold leading-[1.28] text-[#F4F1EA] group-hover:text-[#FF4D1C]">
           {video.title}
         </div>
-        <div className="truncate font-mono text-[8.5px] text-[#8E897E]">
+        <div className="truncate font-mono text-[9px] text-[#9E988C]">
           {video.channel}
           {video.publishedText ? ` · ${video.publishedText}` : ''}
         </div>
@@ -83,7 +83,7 @@ const YouTubeFeedPanel = React.memo(function YouTubeFeedPanel({
   };
 
   return (
-    <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-2.5 overflow-y-auto bg-[#111110] p-3">
+    <div className="sd-panel-fade hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-2.5 overflow-y-auto bg-[#111110] p-3">
       {showLoginNotice && (
         <div className="flex flex-col gap-2 border border-[#4A251B] bg-[#1C1311] p-2.5">
           <div className="flex items-start justify-between gap-2">
@@ -102,7 +102,7 @@ const YouTubeFeedPanel = React.memo(function YouTubeFeedPanel({
             <button
               type="button"
               onClick={() => window.signalDeck?.launchMediaApp?.('youtube', 'https://www.youtube.com/feed/subscriptions', 'app')}
-              className="flex items-center gap-1 border border-[#FF4D1C] bg-[#FF4D1C] px-2 py-1 font-mono text-[8.5px] font-bold uppercase text-[#FAF7F0]"
+              className="flex items-center gap-1 border border-[#BF320B] bg-[#BF320B] px-2 py-1 font-mono text-[8.5px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
             >
               <ExternalLink className="h-2.5 w-2.5" />
               Open Signed-In YT in Brave
@@ -137,7 +137,7 @@ const YouTubeFeedPanel = React.memo(function YouTubeFeedPanel({
                   setYtFeedCat(cat);
                 }}
                 className={`px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase ${
-                  !ytFeedResults && ytFeedCat === cat ? 'bg-[#FF4D1C] text-[#FAF7F0]' : 'text-[#8E897E] hover:text-[#F4F1EA]'
+                  !ytFeedResults && ytFeedCat === cat ? 'bg-[#BF320B] text-[#FAF7F0]' : 'text-[#9E988C] hover:text-[#F4F1EA]'
                 }`}
               >
                 {cat === 'MY SUBS' ? 'SUBS' : cat === 'AI / TECH' ? 'AI' : cat === 'MUSIC' ? 'MUS' : 'ALL'}
@@ -150,15 +150,15 @@ const YouTubeFeedPanel = React.memo(function YouTubeFeedPanel({
             type="text"
             value={ytFeedQuery}
             onChange={(e) => setYtFeedQuery(e.target.value)}
-            placeholder="Search YouTube or paste any watch URL..."
-            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10px] text-[#F4F1EA] placeholder-[#656056] outline-none focus:border-[#FF4D1C]"
+            placeholder="Search YouTube or paste any watch URL…"
+            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-2 font-mono text-[11px] text-[#F4F1EA] placeholder-[#8E897E] outline-none focus:border-[#FF4D1C]"
           />
           <button
             type="submit"
             disabled={ytFeedBusy}
-            className="border border-[#FF4D1C] bg-[#FF4D1C] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0]"
+            className="border border-[#BF320B] bg-[#BF320B] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0] hover:brightness-110"
           >
-            {ytFeedBusy ? '...' : 'GO'}
+            {ytFeedBusy ? '…' : 'GO'}
           </button>
           {ytFeedResults && (
             <button

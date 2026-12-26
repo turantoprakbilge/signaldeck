@@ -70,20 +70,20 @@ function mountBanner(appSlug, opts) {
   Object.assign(bar.style, {
     position: 'fixed',
     top: 'calc(env(safe-area-inset-top, 0px) + 8px)',
-    left: '12px',
-    right: '12px',
+    left: '10px',
+    right: '10px',
     zIndex: '2147483000',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: '10px',
     padding: '10px 12px',
-    borderRadius: '12px',
-    background: '#111827',
-    color: '#F8FAFC',
-    border: opts.kind === 'rollback' ? '1px solid rgba(244,63,94,0.55)' : '1px solid rgba(56,189,248,0.5)',
-    boxShadow: '0 10px 28px rgba(0,0,0,0.42)',
-    fontFamily: 'system-ui, -apple-system, sans-serif',
+    borderRadius: '2px',
+    background: '#161614',
+    color: '#F4F1EA',
+    border: opts.kind === 'rollback' ? '1.5px solid #FB7185' : '1.5px solid #FF4D1C',
+    boxShadow: '0 12px 32px rgba(0,0,0,0.52), 0 2px 0 rgba(0,0,0,0.85)',
+    fontFamily: '"Space Grotesk", system-ui, -apple-system, sans-serif',
     fontSize: '13px',
     lineHeight: '1.35',
   });
@@ -101,7 +101,7 @@ function mountBanner(appSlug, opts) {
   const sub = document.createElement('div');
   Object.assign(sub.style, {
     fontSize: '11.5px',
-    color: '#CBD5E1',
+    color: '#A39E93',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -119,13 +119,18 @@ function mountBanner(appSlug, opts) {
     btn.type = 'button';
     btn.textContent = opts.kind === 'web-ota' ? 'Güncelle' : 'İndir & Kur';
     Object.assign(btn.style, {
-      background: '#0EA5E9',
-      color: '#FFFFFF',
-      border: 'none',
-      borderRadius: '8px',
-      padding: '7px 12px',
+      background: '#FF4D1C',
+      color: '#FAF7F0',
+      border: '1px solid #141311',
+      borderRadius: '2px',
+      padding: '8px 12px',
+      minHeight: '36px',
+      fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontWeight: '700',
-      fontSize: '12.5px',
+      fontSize: '11px',
+      textTransform: 'uppercase',
+      letterSpacing: '0.06em',
+      boxShadow: '0 2px 0 #8A2408',
       cursor: 'pointer',
     });
     btn.addEventListener('click', async () => {
@@ -153,12 +158,12 @@ function mountBanner(appSlug, opts) {
   closeBtn.setAttribute('aria-label', 'Kapat');
   closeBtn.textContent = '×';
   Object.assign(closeBtn.style, {
-    background: 'transparent',
-    color: '#94A3B8',
-    border: '1px solid rgba(148,163,184,0.35)',
-    borderRadius: '8px',
-    width: '28px',
-    height: '28px',
+    background: '#1F1E1B',
+    color: '#D4CFC5',
+    border: '1px solid #3A3731',
+    borderRadius: '2px',
+    width: '32px',
+    height: '32px',
     fontSize: '16px',
     lineHeight: '1',
     cursor: 'pointer',

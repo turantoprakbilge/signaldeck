@@ -53,7 +53,7 @@ export default function FloatingBenchmarksWidget() {
               <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
                 AA // TOP {showAll10 ? 10 : 6}
               </div>
-              <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-[#8E897E]">
+              <div className="font-mono text-[9px] uppercase tracking-[0.09em] text-[#9E988C]">
                 Artificial Analysis Live
               </div>
             </div>
@@ -68,18 +68,22 @@ export default function FloatingBenchmarksWidget() {
               {showAll10 ? 'TOP 6' : 'TOP 10'}
             </button>
             <button
+              type="button"
               onClick={() => window.signalDeck?.windowControl('open-main')}
-              className="p-1 text-[#8E897E] transition hover:text-[#F4F1EA]"
+              className="p-1 text-[#9E988C] transition hover:text-[#F4F1EA]"
+              aria-label="Open full dashboard"
               title="Open full dashboard"
             >
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => window.signalDeck?.windowControl('close-widget')}
-              className="p-1 text-[#8E897E] transition hover:text-[#FF4D1C]"
+              className="p-1 text-[#9E988C] transition hover:text-[#FF7A4D]"
+              aria-label="Hide floating widget"
               title="Hide floating widget"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -104,10 +108,10 @@ export default function FloatingBenchmarksWidget() {
         </div>
 
         {/* Model Telemetry List */}
-        <div className="hw-scroll flex-1 divide-y divide-[#22201D] overflow-y-auto px-3">
+        <div key={`${tab}-${showAll10}`} className="sd-panel-fade hw-scroll flex-1 divide-y divide-[#22201D] overflow-y-auto px-3">
           {rows.length === 0 ? (
-            <div className="py-10 text-center font-mono text-[10px] text-[#7D786E]">
-              Awaiting telemetry...
+            <div className="py-10 text-center font-mono text-[10px] text-[#9E988C]">
+              Awaiting telemetry…
             </div>
           ) : (
             rows.map((m) => {
@@ -130,7 +134,7 @@ export default function FloatingBenchmarksWidget() {
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span
                         className={`w-4 shrink-0 font-mono text-[9.5px] font-bold tabular-nums ${
-                          m.rank === 1 ? 'text-[#FF4D1C]' : 'text-[#7D786E]'
+                          m.rank === 1 ? 'text-[#FF7A4D]' : 'text-[#9E988C]'
                         }`}
                       >
                         {String(m.rank).padStart(2, '0')}

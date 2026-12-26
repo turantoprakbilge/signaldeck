@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#FF4D1C</color>
+    <color name="colorPrimaryDark">#151412</color>
+    <color name="colorAccent">#FF4D1C</color>
+    <color name="sd_surface_bg">#F1ECE1</color>
+    <color name="sd_ripple_orange">#33FF4D1C</color>
+    <color name="sd_splash_bg">#151412</color>
+</resources>

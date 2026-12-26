@@ -4,49 +4,83 @@
 
 :root,
 [data-theme='broadsheet'] {
-  --sd-bg: #f2eee4;
-  --sd-bg-dot: rgba(21, 20, 18, 0.055);
-  --sd-surface: #f7f4ec;
-  --sd-surface-alt: #e8e2d4;
-  --sd-surface-hover: #ebe5d7;
-  --sd-ink: #151412;
-  --sd-ink-secondary: #3a3731;
-  --sd-ink-muted: #656056;
-  --sd-rule: #151412;
-  --sd-rule-soft: rgba(21, 20, 18, 0.16);
-  --sd-rule-faint: rgba(21, 20, 18, 0.09);
+  --sd-bg: #f1ece1;
+  --sd-bg-dot: rgba(20, 19, 17, 0.055);
+  --sd-surface: #fbf8f1;
+  --sd-surface-alt: #e7e0d0;
+  --sd-surface-hover: #efe9dc;
+  --sd-ink: #141311;
+  --sd-ink-secondary: #33302a;
+  --sd-ink-muted: #585349;
+  --sd-rule: #1d1b18;
+  --sd-rule-soft: rgba(20, 19, 17, 0.17);
+  --sd-rule-faint: rgba(20, 19, 17, 0.095);
   --sd-accent: #ff4d1c;
+  --sd-accent-text: #bf320b;
+  --sd-accent-fill: #bf320b;
+  --sd-accent-fill-ink: #faf7f0;
   --sd-accent-ink: #faf7f0;
-  --sd-accent-soft: rgba(255, 77, 28, 0.1);
-  --sd-ticker-bg: #151412;
+  --sd-accent-soft: rgba(255, 77, 28, 0.095);
+  --sd-active-bg: #141311;
+  --sd-active-ink: #f4f1ea;
+  --sd-active-border: #141311;
+  --sd-positive: #10b981;
+  --sd-positive-text: #047857;
+  --sd-negative-text: #be123c;
+  --sd-error-text: #b91c1c;
+  --sd-ticker-bg: #141311;
   --sd-ticker-ink: #f4f1ea;
-  --sd-shadow-key: rgba(21, 20, 18, 0.85);
-  --sd-drawer-bg: #f5f1e8;
-  --sd-scroll: rgba(21, 20, 18, 0.22);
-  --sd-scroll-hover: rgba(21, 20, 18, 0.42);
+  --sd-shadow-key: rgba(20, 19, 17, 0.85);
+  --sd-shadow-card: 0 1px 0 rgba(20, 19, 17, 0.06), 0 6px 18px rgba(20, 19, 17, 0.045);
+  --sd-drawer-bg: #f6f2e9;
+  --sd-scroll: rgba(20, 19, 17, 0.24);
+  --sd-scroll-hover: rgba(20, 19, 17, 0.46);
+  --sd-hw-muted: #9e988c;
+  --sd-hw-border: #2f2d29;
+  --sd-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sd-ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+  --sd-dur-fast: 140ms;
+  --sd-dur-med: 240ms;
+  --sd-dur-exit: 170ms;
+  color-scheme: light;
+  interpolate-size: allow-keywords;
 }
 
 [data-theme='carbon'] {
-  --sd-bg: #0f0f0e;
-  --sd-bg-dot: rgba(244, 241, 234, 0.045);
-  --sd-surface: #151513;
-  --sd-surface-alt: #1d1c1a;
-  --sd-surface-hover: #22211e;
+  color-scheme: dark;
+  --sd-bg: #0d0d0c;
+  --sd-bg-dot: rgba(244, 241, 234, 0.04);
+  --sd-surface: #161614;
+  --sd-surface-alt: #1f1e1b;
+  --sd-surface-hover: #252420;
   --sd-ink: #f4f1ea;
-  --sd-ink-secondary: #cfcac0;
-  --sd-ink-muted: #8f8a80;
-  --sd-rule: rgba(244, 241, 234, 0.28);
-  --sd-rule-soft: rgba(244, 241, 234, 0.13);
-  --sd-rule-faint: rgba(244, 241, 234, 0.07);
+  --sd-ink-secondary: #d4cfc5;
+  --sd-ink-muted: #9b9589;
+  --sd-rule: rgba(244, 241, 234, 0.26);
+  --sd-rule-soft: rgba(244, 241, 234, 0.14);
+  --sd-rule-faint: rgba(244, 241, 234, 0.075);
   --sd-accent: #ff5722;
-  --sd-accent-ink: #0f0f0e;
-  --sd-accent-soft: rgba(255, 87, 34, 0.14);
-  --sd-ticker-bg: #1a1917;
+  --sd-accent-text: #ff7a4d;
+  --sd-accent-fill: #ff5722;
+  --sd-accent-fill-ink: #0d0d0c;
+  --sd-accent-ink: #0d0d0c;
+  --sd-accent-soft: rgba(255, 87, 34, 0.13);
+  --sd-active-bg: #f4f1ea;
+  --sd-active-ink: #0d0d0c;
+  --sd-active-border: #f4f1ea;
+  --sd-positive: #10b981;
+  --sd-positive-text: #34d399;
+  --sd-negative-text: #fb7185;
+  --sd-error-text: #fb7185;
+  --sd-ticker-bg: #171614;
   --sd-ticker-ink: #f4f1ea;
-  --sd-shadow-key: rgba(0, 0, 0, 0.9);
+  --sd-shadow-key: rgba(0, 0, 0, 0.92);
+  --sd-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03), 0 10px 24px rgba(0, 0, 0, 0.28);
   --sd-drawer-bg: #131311;
-  --sd-scroll: rgba(244, 241, 234, 0.18);
-  --sd-scroll-hover: rgba(244, 241, 234, 0.36);
+  --sd-scroll: rgba(244, 241, 234, 0.2);
+  --sd-scroll-hover: rgba(244, 241, 234, 0.38);
+  --sd-hw-muted: #a39e93;
+  --sd-hw-border: #33302b;
 }
 
 @layer base {
@@ -60,6 +94,37 @@
     overflow: hidden;
     font-family: 'Space Grotesk', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
     color: var(--sd-ink);
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--sd-accent);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--sd-accent-fill);
+    color: var(--sd-accent-fill-ink);
   }
 }
 
@@ -166,18 +231,198 @@ html.sd-resizing .sd-main-scroll {
 
 /* Recessed Matte-Carbon Braun/TE Instrument Deck (stays dark anodized in BOTH themes!) */
 .hw-deck {
-  background: linear-gradient(180deg, #161614 0%, #111110 100%);
-  border: 1.5px solid #2b2926;
+  color-scheme: dark;
+  background: linear-gradient(180deg, #181715 0%, #111110 100%);
+  border: 1.5px solid var(--sd-hw-border);
   color: #f4f1ea;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 12px 28px rgba(0, 0, 0, 0.16);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 12px 26px rgba(0, 0, 0, 0.16);
 }
 
 .hw-well {
-  background-color: #0c0c0b;
-  border: 1px solid #292724;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+  background-color: #0b0b0a;
+  border: 1px solid #2b2926;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Crisp Editorial Broadsheet Card */
+.sd-editorial-card {
+  background-color: var(--sd-surface);
+  border: 1px solid var(--sd-rule);
+  box-shadow: var(--sd-shadow-card);
+}
+
+/* Accessible AA accent / status text helpers (inside @layer utilities for hover:/focus: variants) */
+@layer utilities {
+  .sd-text-accent {
+    color: var(--sd-accent-text);
+  }
+  .sd-text-positive {
+    color: var(--sd-positive-text);
+  }
+  .sd-text-negative {
+    color: var(--sd-negative-text);
+  }
+  .sd-text-error {
+    color: var(--sd-error-text);
+  }
+  .sd-chip-active {
+    background-color: var(--sd-active-bg);
+    color: var(--sd-active-ink);
+    border: 1px solid var(--sd-active-border);
+  }
+  .sd-chip-active-imp {
+    background-color: var(--sd-active-bg) !important;
+    color: var(--sd-active-ink) !important;
+    border-color: var(--sd-active-border) !important;
+  }
+  .sd-accent-fill {
+    background-color: var(--sd-accent-fill);
+    color: var(--sd-accent-fill-ink);
+    border: 1px solid #141311;
+  }
+  [data-theme='carbon'] .sd-accent-fill {
+    border-color: var(--sd-accent-fill);
+  }
+  .sd-ai-open-btn {
+    border-color: #10b981 !important;
+    background-color: #151412 !important;
+    color: #34d399 !important;
+  }
+  [data-theme='carbon'] .sd-ai-open-btn {
+    background-color: rgba(16, 185, 129, 0.16) !important;
+    color: #6ee7b7 !important;
+    border-color: #34d399 !important;
+  }
+}
+
+/* Tactile mechanical toggle switch (replaces boxy ON/OFF text buttons) */
+.sd-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid var(--sd-rule-soft);
+  background-color: var(--sd-surface-alt);
+  cursor: pointer;
+  transition: background-color 160ms var(--sd-ease-calm), border-color 160ms var(--sd-ease-calm);
+}
+.sd-switch:hover {
+  border-color: var(--sd-rule);
+}
+.sd-switch[data-checked='true'][data-tone='accent'] {
+  background-color: #ff4d1c;
+  border-color: #141311;
+}
+.sd-switch[data-checked='true'][data-tone='ink'] {
+  background-color: #141311;
+  border-color: #141311;
+}
+[data-theme='carbon'] .sd-switch[data-checked='true'][data-tone='ink'] {
+  background-color: #ff5722;
+  border-color: #ff7a4d;
+}
+.sd-switch[data-checked='true'][data-tone='positive'] {
+  background-color: #10b981;
+  border-color: #065f46;
+}
+.sd-switch-thumb {
+  width: 16px;
+  height: 16px;
+  background-color: var(--sd-ink-muted);
+  transition: transform 180ms var(--sd-ease), background-color 160ms var(--sd-ease-calm);
+}
+.sd-switch[data-checked='true'] .sd-switch-thumb {
+  transform: translateX(16px);
+  background-color: #faf7f0;
+}
+[data-theme='carbon'] .sd-switch[data-checked='true'][data-tone='ink'] .sd-switch-thumb {
+  background-color: #faf7f0;
+}
+
+/* Prevent inverted ghost buttons during Broadsheet <-> Carbon switch */
+html[data-theme-switching] *,
+html[data-theme-switching] *::before,
+html[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+/* Container-responsive workspace pane (handles 1024px split dock & wide drag smoothly) */
+.sd-workspace-pane {
+  container-type: inline-size;
+  container-name: sd-workspace;
+}
+
+@media (min-width: 901px) and (max-width: 1180px) {
+  .sd-dock-wrap[data-collapsed='false'][data-expanded='false'] {
+    max-width: 40vw;
+    min-width: 340px;
+  }
+}
+
+.sd-aa-col-grid {
+  grid-template-columns: minmax(0, 1fr) 96px 48px 52px 58px 68px;
+}
+
+@container sd-workspace (max-width: 640px) {
+  .sd-nav-rail {
+    gap: 0.375rem;
+    padding-inline: 0.5rem;
+  }
+  .sd-nav-tab {
+    gap: 0.25rem;
+    padding-inline: 0.4rem;
+    letter-spacing: 0.04em;
+  }
+  .sd-eq-label {
+    display: none;
+  }
+  .sd-synth-btn {
+    padding-inline: 0.45rem;
+  }
+  .sd-aa-col-grid {
+    grid-template-columns: minmax(0, 1fr) 46px 48px 54px 62px;
+  }
+  .sd-aa-bar-col {
+    display: none !important;
+  }
+}
+
+/* Subtle right-edge fade hint for horizontally scrollable filter strips on mobile */
+@media (max-width: 639px) {
+  .sd-scroll-fade-r {
+    -webkit-mask-image: linear-gradient(to right, #000 86%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 86%, transparent 100%);
+    padding-right: 1.5rem;
+  }
+}
+
+/* Shimmer Skeleton Blocks */
+@keyframes sdShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.sd-skel {
+  background: linear-gradient(
+    90deg,
+    var(--sd-surface-alt) 25%,
+    var(--sd-surface-hover) 50%,
+    var(--sd-surface-alt) 75%
+  );
+  background-size: 200% 100%;
+  animation: sdShimmer 1.5s ease-in-out infinite;
+}
+.sd-skel-dark {
+  background: linear-gradient(90deg, #1b1a18 25%, #262420 50%, #1b1a18 75%);
+  background-size: 200% 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-skel {
+    animation: none;
+  }
 }
 
 @layer components {
@@ -211,10 +456,14 @@ html.sd-resizing .sd-main-scroll {
     justify-content: center;
     gap: 0.375rem;
     border: 1px solid #151412;
-    background-color: #ff4d1c;
-    color: #faf7f0;
-    box-shadow: 0 2px 0 #8a2408;
+    background-color: var(--sd-accent-fill);
+    color: var(--sd-accent-fill-ink);
+    box-shadow: 0 2px 0 #701c05;
     transition: transform 80ms ease, box-shadow 80ms ease, filter 120ms ease;
+  }
+  [data-theme='carbon'] .keycap-orange {
+    border-color: #ff7a4d;
+    box-shadow: 0 2px 0 #7a2007;
   }
   .keycap-orange:hover:not(:disabled) {
     filter: brightness(1.06);
@@ -267,15 +516,15 @@ html.sd-resizing .sd-main-scroll {
 
 /* Editorial ink stamp */
 .signal-stamp {
-  border: 1.5px solid #ff4d1c;
-  color: #ff4d1c;
+  border: 1px solid var(--sd-accent-text);
+  color: var(--sd-accent-text);
   background: var(--sd-accent-soft);
   letter-spacing: 0.08em;
 }
 .signal-stamp-hot {
-  border: 1.5px solid #151412;
+  border: 1px solid #141311;
   color: #faf7f0;
-  background: #ff4d1c;
+  background: #bf320b;
   letter-spacing: 0.08em;
 }
 
@@ -300,7 +549,19 @@ html[data-hidden='true'] .animate-spin,
 html[data-hidden='true'] .animate-ping,
 html[data-hidden='true'] .vinyl-spinning,
 html[data-hidden='true'] .vu-seg-active,
-html[data-hidden='true'] .sd-stream-cursor {
+html[data-hidden='true'] .sd-stream-cursor,
+html[data-hidden='true'] .sd-live-dot,
+html[data-hidden='true'] .sd-eq-bar,
+html[data-hidden='true'] .sd-view-stage,
+html[data-hidden='true'] .sd-view-stage .sd-contain-widget,
+html[data-hidden='true'] .sd-view-stage .hw-deck,
+html[data-hidden='true'] .sd-panel-fade,
+html[data-hidden='true'] .sd-status-swap,
+html[data-hidden='true'] .sd-drawer-backdrop,
+html[data-hidden='true'] .sd-drawer-panel,
+html[data-hidden='true'] .sd-select-menu,
+html[data-hidden='true'] .sd-toast,
+html[data-hidden='true'] .sd-skel {
   animation-play-state: paused !important;
 }
 
@@ -464,14 +725,14 @@ html[data-hidden='true'] .sd-stream-cursor {
 
 .sd-md-h1 {
   font-size: 15px;
-  color: var(--sd-accent);
+  color: var(--sd-accent-text);
   padding-bottom: 0.2rem;
   border-bottom: 1px solid var(--sd-rule-soft);
 }
 
 .sd-md-h2 {
   font-size: 14px;
-  color: var(--sd-accent);
+  color: var(--sd-accent-text);
   padding-bottom: 0.12rem;
   border-bottom: 1px dashed var(--sd-rule-faint);
 }
@@ -508,7 +769,7 @@ html[data-hidden='true'] .sd-stream-cursor {
 }
 
 .sd-md-link {
-  color: var(--sd-accent);
+  color: var(--sd-accent-text);
   font-weight: 500;
   text-decoration: underline;
   text-decoration-color: rgba(255, 77, 28, 0.48);
@@ -518,11 +779,11 @@ html[data-hidden='true'] .sd-stream-cursor {
 }
 
 .sd-md-link:hover {
-  text-decoration-color: var(--sd-accent);
+  text-decoration-color: var(--sd-accent-text);
 }
 
 .sd-md-link-pending {
-  color: var(--sd-accent);
+  color: var(--sd-accent-text);
   font-weight: 500;
   text-decoration: underline;
   text-decoration-style: dotted;
@@ -831,8 +1092,8 @@ html[data-hidden='true'] .sd-stream-cursor {
 }
 
 .sd-scroll-latest-btn:hover {
-  border-color: var(--sd-accent);
-  color: var(--sd-accent);
+  border-color: var(--sd-accent-text);
+  color: var(--sd-accent-text);
 }
 
 /* Compositor-only GPU bar scale utility */
@@ -985,10 +1246,6 @@ html[data-hidden='true'] .sd-stream-cursor {
 /* ============================================================================
    SignalDeck Broadcast Mission Control — Live Equalizer, Synthesize & Motion
    ============================================================================ */
-@keyframes sdViewEnter {
-  from { opacity: 0; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 @keyframes sdEqBounce {
   0%, 100% { transform: scaleY(0.28); }
   50% { transform: scaleY(1); }
@@ -999,7 +1256,6 @@ html[data-hidden='true'] .sd-stream-cursor {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .sd-view-stage { animation: sdViewEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
   .sd-live-dot { animation: sdLivePulse 2s ease-in-out infinite; }
   .sd-eq-pill.is-playing .sd-eq-bar {
     animation: sdEqBounce 0.72s ease-in-out infinite;
@@ -1034,6 +1290,11 @@ html[data-hidden='true'] .sd-stream-cursor {
 .sd-eq-pill.is-playing {
   background: #151412;
   border-color: #2f2c27;
+  color: #f4f1ea;
+}
+[data-theme='carbon'] .sd-eq-pill.is-playing {
+  background: #23221f;
+  border-color: #46433c;
   color: #f4f1ea;
 }
 .sd-eq-bars {
@@ -1084,8 +1345,8 @@ html[data-hidden='true'] .sd-stream-cursor {
   cursor: pointer;
   transition: transform 120ms ease, filter 120ms ease;
 }
-.sd-synth-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
-.sd-synth-btn:active { transform: translateY(0); }
+.sd-synth-btn:hover { filter: brightness(1.12); }
+.sd-synth-btn:active { transform: translateY(1px) scale(0.985); }
 
 /* Subtle anodized hover sheen on hardware decks */
 .hw-deck {
@@ -1093,4 +1354,626 @@ html[data-hidden='true'] .sd-stream-cursor {
 }
 .hw-deck:hover {
   border-color: #3f3b35;
+}
+
+/* Keep dark hardware dock using dark browser chrome */
+.sd-dock-wrap {
+  color-scheme: dark;
+}
+
+/* ============================================================================
+   SignalDeck Unified Smooth Motion & Micro-Interaction Layer
+   Semantic selectors only — works identically on Chromium 134, Android & macOS
+   ============================================================================ */
+@keyframes sdRiseIn {
+  from { opacity: 0; translate: 0 9px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes sdFadeSoft {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sdPanelFade {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes sdDrawerSlideIn {
+  from { opacity: 0; translate: 34px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes sdDrawerSlideOut {
+  from { opacity: 1; translate: 0 0; }
+  to { opacity: 0; translate: 28px 0; }
+}
+@keyframes sdBackdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sdBackdropFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes sdSelectInDown {
+  from { opacity: 0; scale: 0.96; translate: 0 -6px; }
+  to { opacity: 1; scale: 1; translate: 0 0; }
+}
+@keyframes sdSelectInUp {
+  from { opacity: 0; scale: 0.96; translate: 0 6px; }
+  to { opacity: 1; scale: 1; translate: 0 0; }
+}
+@keyframes sdSelectOutDown {
+  from { opacity: 1; scale: 1; translate: 0 0; }
+  to { opacity: 0; scale: 0.97; translate: 0 -4px; }
+}
+@keyframes sdSelectOutUp {
+  from { opacity: 1; scale: 1; translate: 0 0; }
+  to { opacity: 0; scale: 0.97; translate: 0 4px; }
+}
+@keyframes sdToastIn {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes sdToastOut {
+  from { opacity: 1; translate: 0 0; }
+  to { opacity: 0; translate: 0 4px; }
+}
+@keyframes sdFloatingIn {
+  from { opacity: 0; translate: 0 6px; scale: 0.97; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes sdFloatingOut {
+  from { opacity: 1; translate: 0 0; scale: 1; }
+  to { opacity: 0; translate: 0 5px; scale: 0.97; }
+}
+@keyframes sdScaleFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Tactile controls & sheen */
+.keycap-btn,
+.keycap-orange,
+.hw-key,
+.sd-synth-btn,
+.sd-eq-pill {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform var(--sd-dur-fast) var(--sd-ease-calm),
+    translate var(--sd-dur-fast) var(--sd-ease-calm),
+    scale var(--sd-dur-fast) var(--sd-ease-calm),
+    box-shadow var(--sd-dur-fast) var(--sd-ease-calm),
+    background-color var(--sd-dur-fast) var(--sd-ease-calm),
+    border-color var(--sd-dur-fast) var(--sd-ease-calm),
+    color var(--sd-dur-fast) var(--sd-ease-calm),
+    filter var(--sd-dur-fast) ease;
+}
+.keycap-orange::after,
+.sd-synth-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.25) 50%, transparent 78%);
+  translate: -120% 0;
+  pointer-events: none;
+}
+.keycap-orange:hover:not(:disabled)::after,
+.sd-synth-btn:hover:not(:disabled)::after {
+  translate: 120% 0;
+  transition: translate 520ms var(--sd-ease);
+}
+
+.sd-press-chip,
+.sd-dock-tab {
+  transition:
+    background-color var(--sd-dur-fast) var(--sd-ease-calm),
+    color var(--sd-dur-fast) var(--sd-ease-calm),
+    border-color var(--sd-dur-fast) var(--sd-ease-calm),
+    opacity var(--sd-dur-fast) ease,
+    box-shadow var(--sd-dur-fast) var(--sd-ease-calm),
+    scale var(--sd-dur-fast) var(--sd-ease-calm);
+}
+.sd-press-chip:active:not(:disabled),
+.sd-dock-tab:active:not(:disabled) {
+  scale: 0.965;
+}
+
+/* Sliding active workspace tab indicator (zero hover target shift) */
+.sd-tablist {
+  isolation: isolate;
+}
+.sd-tab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border: 1px solid #141311;
+  background-color: var(--sd-accent-fill);
+  box-shadow: 0 2px 0 rgba(20, 19, 17, 0.35);
+  transition:
+    transform 240ms var(--sd-ease),
+    width 240ms var(--sd-ease),
+    height 240ms var(--sd-ease);
+}
+[data-theme='carbon'] .sd-tab-indicator {
+  border-color: #ff7a4d;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.65);
+}
+.sd-nav-tab {
+  transition:
+    background-color var(--sd-dur-fast) var(--sd-ease-calm),
+    color 120ms var(--sd-ease-calm),
+    border-color var(--sd-dur-fast) var(--sd-ease-calm),
+    opacity var(--sd-dur-fast) ease,
+    scale var(--sd-dur-fast) var(--sd-ease-calm);
+}
+.sd-nav-tab[data-active='true'] {
+  transition-property: background-color, color, border-color, opacity, scale;
+  transition-duration: 140ms, 130ms, 140ms, 140ms, 140ms;
+  transition-delay: 0ms, 45ms, 0ms, 0ms, 0ms;
+}
+.sd-nav-tab:active {
+  scale: 0.97;
+}
+
+/* Animated underline tabs (News Desk) */
+.sd-underline-tab {
+  position: relative;
+  transition: color var(--sd-dur-fast) var(--sd-ease-calm), opacity var(--sd-dur-fast) ease;
+}
+.sd-underline-tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--sd-accent-text);
+  transform-origin: center;
+  transform: scaleX(0);
+  transition: transform 200ms var(--sd-ease);
+}
+.sd-underline-tab.is-active::after {
+  transform: scaleX(1);
+}
+
+/* Smooth focus-visible indicator */
+:where(button, a, input, select, textarea, summary, [role='combobox'], [tabindex]):focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 2px;
+}
+
+/* Inputs & textareas */
+input,
+textarea {
+  transition:
+    border-color var(--sd-dur-fast) var(--sd-ease-calm),
+    box-shadow var(--sd-dur-fast) var(--sd-ease-calm),
+    background-color var(--sd-dur-fast) var(--sd-ease-calm);
+}
+
+/* Cross-platform animated custom select (SignalSelect) */
+.sd-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  text-align: left;
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  font-weight: 600;
+  border: 1px solid var(--sd-rule-soft);
+  background-color: var(--sd-surface);
+  color: var(--sd-ink);
+  transition:
+    border-color var(--sd-dur-fast) var(--sd-ease-calm),
+    box-shadow var(--sd-dur-fast) var(--sd-ease-calm),
+    background-color var(--sd-dur-fast) var(--sd-ease-calm),
+    scale var(--sd-dur-fast) var(--sd-ease-calm);
+}
+.sd-select-trigger[data-size='md'] {
+  padding: 0.48rem 0.65rem;
+  font-size: 10.5px;
+}
+.sd-select-trigger[data-size='sm'] {
+  padding: 0.3rem 0.55rem;
+  font-size: 10px;
+}
+.sd-select-trigger[data-tone='dark'] {
+  color-scheme: dark;
+  border-color: #35322e;
+  background-color: #171614;
+  color: #f4f1ea;
+}
+.sd-select-trigger:hover:not(:disabled),
+.sd-select-trigger[data-state='open'] {
+  border-color: var(--sd-accent);
+}
+.sd-select-trigger:active:not(:disabled) {
+  scale: 0.99;
+}
+.sd-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sd-select-value {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-select-chevron {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: rotate 220ms var(--sd-ease), color var(--sd-dur-fast) ease, opacity var(--sd-dur-fast) ease;
+}
+.sd-select-trigger:hover .sd-select-chevron,
+.sd-select-trigger[data-state='open'] .sd-select-chevron {
+  color: var(--sd-accent);
+  opacity: 1;
+}
+.sd-select-trigger[data-state='open'] .sd-select-chevron {
+  rotate: 180deg;
+}
+
+.sd-select-menu {
+  position: fixed;
+  z-index: 120;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1.5px solid var(--sd-rule);
+  background-color: var(--sd-surface);
+  color: var(--sd-ink);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28), 0 4px 10px rgba(0, 0, 0, 0.16);
+  transform-origin: top center;
+}
+.sd-select-menu[data-placement='top'] {
+  transform-origin: bottom center;
+}
+.sd-select-menu[data-tone='dark'] {
+  color-scheme: dark;
+  border-color: #3a3731;
+  background-color: #171614;
+  color: #f4f1ea;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.sd-select-menu[data-state='open'] {
+  animation: sdSelectInDown 195ms var(--sd-ease) both;
+}
+.sd-select-menu[data-placement='top'][data-state='open'] {
+  animation: sdSelectInUp 195ms var(--sd-ease) both;
+}
+.sd-select-menu[data-state='closing'] {
+  pointer-events: none;
+  animation: sdSelectOutDown 140ms ease-in both;
+}
+.sd-select-menu[data-placement='top'][data-state='closing'] {
+  animation: sdSelectOutUp 140ms ease-in both;
+}
+
+.sd-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  cursor: pointer;
+  user-select: none;
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.3;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.sd-select-option[data-active='true'] {
+  background-color: var(--sd-surface-hover);
+}
+.sd-select-menu[data-tone='dark'] .sd-select-option[data-active='true'] {
+  background-color: #262421;
+}
+.sd-select-option[data-selected='true'] {
+  font-weight: 700;
+  background-color: var(--sd-accent-soft);
+  color: var(--sd-accent-text);
+}
+.sd-select-menu[data-tone='dark'] .sd-select-option[data-selected='true'] {
+  background-color: rgba(255, 77, 28, 0.2);
+  color: #ff8a65;
+}
+.sd-select-option[data-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sd-select-option-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-select-check {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* Smooth semantic fallback for any future native select */
+.sd-native-select {
+  cursor: pointer;
+  border: 1px solid var(--sd-rule-soft);
+  background-color: var(--sd-surface);
+  color: var(--sd-ink);
+  transition: border-color var(--sd-dur-fast) var(--sd-ease-calm);
+}
+.sd-native-select[data-tone='dark'] {
+  color-scheme: dark;
+  border-color: #35322e;
+  background-color: #171614;
+  color: #f4f1ea;
+}
+
+/* Slide-over drawers (Control Deck & Ask Antigravity) */
+.sd-drawer-root[data-state='closing'] {
+  pointer-events: none;
+}
+.sd-drawer-backdrop {
+  background-color: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(2px);
+}
+.sd-drawer-backdrop[data-state='open'] {
+  animation: sdBackdropFadeIn 200ms ease-out both;
+}
+.sd-drawer-backdrop[data-state='closing'] {
+  animation: sdBackdropFadeOut 170ms ease-in both;
+}
+.sd-drawer-panel {
+  overscroll-behavior: contain;
+}
+.sd-drawer-panel[data-state='open'] {
+  animation: sdDrawerSlideIn 250ms var(--sd-ease) both;
+}
+.sd-drawer-panel[data-state='closing'] {
+  animation: sdDrawerSlideOut 195ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* Smooth dock toast notification */
+.sd-toast[data-state='open'] {
+  animation: sdToastIn 200ms var(--sd-ease) both;
+}
+.sd-toast[data-state='closing'] {
+  animation: sdToastOut 180ms ease-in both;
+}
+
+/* Floating Jump-to-Latest pill (animates individual `translate` so centered `transform` stays intact) */
+.sd-scroll-latest-btn[data-state='open'] {
+  animation: sdFloatingIn 180ms var(--sd-ease) both;
+}
+.sd-scroll-latest-btn[data-state='closing'] {
+  pointer-events: none;
+  animation: sdFloatingOut 150ms ease-in both;
+}
+
+/* Drag-and-drop overlay inside AI drawer */
+.sd-drop-overlay[data-state='open'] {
+  animation: sdBackdropFadeIn 140ms ease-out both;
+}
+.sd-drop-overlay[data-state='closing'] {
+  animation: sdBackdropFadeOut 130ms ease-in both;
+}
+
+/* Smooth grid height collapse/expand panels (AA rows, Add Channel, Playlist Tracks, OAuth) */
+.sd-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms var(--sd-ease),
+    opacity 180ms ease;
+}
+.sd-collapse[data-state='open'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@starting-style {
+  .sd-collapse[data-state='open'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.sd-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Subtle panel & status crossfades */
+.sd-panel-fade {
+  animation: sdPanelFade 190ms var(--sd-ease) both;
+}
+.sd-status-swap {
+  animation: sdPanelFade 180ms var(--sd-ease-calm) both;
+}
+
+/* Native <dialog> lightbox smooth entry/exit (exit faster than enter) */
+dialog.sd-lightbox {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 150ms;
+  transition-timing-function: ease-in;
+  transition-behavior: allow-discrete;
+}
+dialog.sd-lightbox::backdrop {
+  background: rgba(15, 15, 14, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+dialog.sd-lightbox[open] {
+  opacity: 1;
+  transition-duration: 220ms;
+  transition-timing-function: var(--sd-ease);
+}
+dialog.sd-lightbox[open]::backdrop {
+  background: rgba(10, 10, 9, 0.78);
+  backdrop-filter: blur(3px);
+  transition-duration: 220ms;
+}
+@starting-style {
+  dialog.sd-lightbox[open] {
+    opacity: 0;
+  }
+  dialog.sd-lightbox[open]::backdrop {
+    background: rgba(15, 15, 14, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@supports selector(::details-content) {
+  details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition-property: block-size, opacity, content-visibility;
+    transition-duration: 175ms;
+    transition-timing-function: var(--sd-ease);
+    transition-behavior: allow-discrete;
+  }
+  details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+    transition-duration: 240ms;
+  }
+}
+
+/* Smooth hover states on cards & rows (keep pointer target stationary) */
+.sd-main-scroll table tbody tr {
+  transition: background-color 120ms ease;
+}
+.sd-main-scroll article {
+  border-radius: 2px;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.sd-main-scroll article:hover {
+  background-color: var(--sd-surface-hover);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.sd-lightbox {
+    transform: scale(0.95) translateY(8px);
+  }
+  dialog.sd-lightbox[open] {
+    transform: scale(1) translateY(0);
+  }
+  @starting-style {
+    dialog.sd-lightbox[open] {
+      transform: scale(0.95) translateY(8px);
+    }
+  }
+
+  /* Staggered widget entrance on workspace tab switch (covers nested 2-col grids & News Desk) */
+  .sd-view-stage > .grid > .sd-contain-widget,
+  .sd-view-stage > .grid > .hw-deck,
+  .sd-view-stage > .grid > .sd-stage-card,
+  .sd-view-stage > .grid > div > .sd-contain-widget,
+  .sd-view-stage > .grid > div > .hw-deck,
+  .sd-view-stage > .grid > div > .sd-stage-card,
+  .sd-view-stage > .grid > div > .grid > .sd-contain-widget,
+  .sd-view-stage > .grid > div > .grid > .hw-deck,
+  .sd-view-stage > div > .sd-contain-widget,
+  .sd-view-stage > div > .hw-deck,
+  .sd-view-stage > div > .sd-stage-card,
+  .sd-view-stage > div > .grid > .sd-contain-widget,
+  .sd-view-stage > div > .grid > .hw-deck,
+  .sd-view-stage > .sd-contain-widget,
+  .sd-view-stage > .hw-deck,
+  .sd-view-stage > .sd-stage-card {
+    animation: sdRiseIn 240ms var(--sd-ease) both;
+  }
+  .sd-view-stage > .grid > div > :nth-child(2),
+  .sd-view-stage > div > :nth-child(2),
+  .sd-view-stage > .grid > :nth-child(2) { animation-delay: 32ms; }
+  .sd-view-stage > .grid > div > .grid > :nth-child(1),
+  .sd-view-stage > div > .grid > :nth-child(1) { animation-delay: 64ms; }
+  .sd-view-stage > .grid > div > .grid > :nth-child(2),
+  .sd-view-stage > div > .grid > :nth-child(2) { animation-delay: 96ms; }
+  .sd-view-stage > .grid > :nth-child(2) > .sd-stage-card { animation-delay: 48ms; }
+  .sd-view-stage > .grid > div > :nth-child(4),
+  .sd-view-stage > div > :nth-child(4),
+  .sd-view-stage > .grid > :nth-child(4) { animation-delay: 112ms; }
+  .sd-view-stage > .grid > div > :nth-child(5),
+  .sd-view-stage > div > :nth-child(5),
+  .sd-view-stage > .grid > :nth-child(5) { animation-delay: 140ms; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ping,
+  .sd-live-dot,
+  .sd-eq-bar {
+    animation: none !important;
+  }
+  .sd-tab-indicator {
+    transition: none;
+  }
+  .sd-underline-tab::after,
+  .sd-select-chevron,
+  .sd-bar-fill,
+  .tonearm-pivot {
+    transition-duration: 90ms;
+  }
+  .sd-nav-tab:active,
+  .sd-press-chip:active:not(:disabled),
+  .sd-dock-tab:active:not(:disabled),
+  .sd-synth-btn:active,
+  .sd-select-trigger:active:not(:disabled) {
+    scale: none;
+    transform: none;
+  }
+  .keycap-orange::after,
+  .sd-synth-btn::after {
+    display: none;
+  }
+  .sd-drawer-panel[data-state='open'],
+  .sd-select-menu[data-state='open'],
+  .sd-select-menu[data-placement='top'][data-state='open'],
+  .sd-toast[data-state='open'],
+  .sd-scroll-latest-btn[data-state='open'],
+  .sd-panel-fade,
+  .sd-status-swap {
+    animation: sdFadeSoft 110ms ease-out both;
+  }
+  .sd-drawer-panel[data-state='closing'],
+  .sd-select-menu[data-state='closing'],
+  .sd-select-menu[data-placement='top'][data-state='closing'],
+  .sd-toast[data-state='closing'],
+  .sd-scroll-latest-btn[data-state='closing'] {
+    animation: sdScaleFadeOut 95ms ease-in both;
+  }
+  .sd-drawer-backdrop[data-state='open'],
+  .sd-drop-overlay[data-state='open'] {
+    animation-duration: 100ms;
+  }
+  .sd-drawer-backdrop[data-state='closing'],
+  .sd-drop-overlay[data-state='closing'] {
+    animation-duration: 90ms;
+  }
+  .sd-collapse {
+    transition: opacity 105ms ease;
+  }
+  dialog.sd-lightbox,
+  dialog.sd-lightbox[open],
+  dialog.sd-lightbox::backdrop,
+  dialog.sd-lightbox[open]::backdrop {
+    transform: none;
+    transition-duration: 105ms;
+  }
+  details::details-content,
+  details[open]::details-content {
+    transition: none;
+  }
 }

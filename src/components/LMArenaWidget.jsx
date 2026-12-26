@@ -3,8 +3,9 @@ import { ArrowUpRight, MessageSquare } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { getOrgLogos } from '../lib/logos';
 import { getOrgColor, openExternal } from '../lib/format';
+import { CompactRowsSkeleton } from './SkeletonBlock';
 
-const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaModel }) {
+const LMArenaWidget = React.memo(function LMArenaWidget({ data, loading = false, onAskAboutArenaModel }) {
   const [selectedOrg, setSelectedOrg] = useState('ALL');
   const [boardKey, setBoardKey] = useState('styleControl');
 
@@ -38,32 +39,28 @@ const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaM
   const span = Math.max(10, maxElo - minElo);
 
   return (
-    <section
-      className="sd-contain-widget flex h-full min-w-0 flex-col overflow-hidden border"
-      style={{
-        borderColor: 'var(--sd-rule)',
-        backgroundColor: 'var(--sd-surface)'
-      }}
-    >
+    <section className="sd-editorial-card sd-contain-widget flex h-full min-w-0 flex-col overflow-hidden">
       {/* Header */}
       <div
-        className="flex flex-col gap-2 border-b px-2.5 py-2 sm:px-3.5 sm:py-2.5"
+        className="flex flex-col gap-2 border-b px-3 py-2.5 sm:px-3.5"
         style={{ borderColor: 'var(--sd-rule-soft)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.15em]">
+            <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.13em]">
               <span>Arena.ai Cross-Check</span>
               <button
+                type="button"
+                aria-label="Open official Arena.ai dataset on Hugging Face"
                 onClick={() => openExternal(sourceUrl)}
-                className="opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
+                className="opacity-65 transition hover:sd-text-accent hover:opacity-100"
                 title="Open official lmarena-ai/leaderboard-dataset on Hugging Face"
               >
-                <ArrowUpRight className="h-3 w-3" />
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
             <div
-              className="font-mono text-[9px] uppercase tracking-[0.1em]"
+              className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em]"
               style={{ color: 'var(--sd-ink-muted)' }}
             >
               Official HF · {activeBoardLabel} · {snapshotDate}
@@ -72,18 +69,20 @@ const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaM
           {hasBothBoards && (
             <div className="flex gap-1">
               {[
-                { key: 'styleControl', label: 'STYLE CTRL' },
-                { key: 'raw', label: 'RAW ELO' }
+                { key: 'styleControl', label: 'Style Ctrl' },
+                { key: 'raw', label: 'Raw Elo' }
               ].map((b) => (
                 <button
                   key={b.key}
+                  type="button"
+                  aria-pressed={boardKey === b.key}
                   onClick={() => setBoardKey(b.key)}
-                  className={`px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.08em] transition ${
+                  className={`sd-press-chip px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.06em] ${
                     boardKey === b.key
-                      ? 'bg-[#151412] text-[#F4F1EA]'
-                      : 'border opacity-70 hover:opacity-100'
+                      ? 'sd-chip-active'
+                      : 'border opacity-80 hover:opacity-100'
                   }`}
-                  style={boardKey === b.key ? undefined : { borderColor: 'var(--sd-rule-soft)' }}
+                  style={boardKey === b.key ? undefined : { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)' }}
                   title={
                     b.key === 'styleControl'
                       ? 'Style-controlled Elo (adjusts for length & markdown formatting)'
@@ -100,13 +99,15 @@ const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaM
           {orgs.map((org) => (
             <button
               key={org}
+              type="button"
+              aria-pressed={effectiveOrg === org}
               onClick={() => setSelectedOrg(org)}
-              className={`px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.08em] transition ${
+              className={`sd-press-chip px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.06em] ${
                 effectiveOrg === org
-                  ? 'bg-[#151412] text-[#F4F1EA]'
-                  : 'border opacity-70 hover:opacity-100'
+                  ? 'sd-chip-active'
+                  : 'border opacity-75 hover:opacity-100'
               }`}
-              style={effectiveOrg === org ? undefined : { borderColor: 'var(--sd-rule-soft)' }}
+              style={effectiveOrg === org ? undefined : { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)' }}
             >
               {org}
             </button>
@@ -115,10 +116,16 @@ const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaM
       </div>
 
       {/* Rows */}
-      <div className="flex-1 divide-y px-2.5 sm:px-3.5" style={{ borderColor: 'var(--sd-rule-faint)' }}>
-        {rows.length === 0 ? (
-          <div className="py-8 text-center font-mono text-[11px]" style={{ color: 'var(--sd-ink-muted)' }}>
-            No Arena.ai snapshot loaded.
+      <div
+        key={`${activeBoard?.config || 'sc'}-${effectiveOrg}`}
+        className="sd-panel-fade flex-1 divide-y px-3 sm:px-3.5"
+        style={{ borderColor: 'var(--sd-rule-faint)' }}
+      >
+        {loading && rows.length === 0 ? (
+          <CompactRowsSkeleton rows={6} />
+        ) : rows.length === 0 ? (
+          <div className="py-10 text-center font-mono text-[11px]" style={{ color: 'var(--sd-ink-muted)' }}>
+            No Arena.ai snapshot loaded yet.
           </div>
         ) : (
           rows.map((m) => {
@@ -134,47 +141,51 @@ const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaM
             return (
               <div
                 key={`${activeBoard?.config || 'sc'}-${m.model}`}
-                className="group flex items-center gap-2.5 py-2"
+                className="group flex items-center gap-2.5 py-2.5"
                 style={{ borderColor: 'var(--sd-rule-faint)' }}
                 title={tip}
               >
                 <span
-                  className="w-5 shrink-0 font-mono text-[10px] font-bold tabular-nums"
-                  style={{ color: m.rank <= 3 ? '#FF4D1C' : 'var(--sd-ink-muted)' }}
+                  className={`w-5 shrink-0 font-mono text-[10px] font-bold tabular-nums ${
+                    m.rank <= 3 ? 'sd-text-accent' : ''
+                  }`}
+                  style={m.rank <= 3 ? undefined : { color: 'var(--sd-ink-muted)' }}
                 >
                   {String(m.rank).padStart(2, '0')}
                 </span>
-                <span className="h-3.5 w-1 shrink-0" style={{ backgroundColor: color }} />
+                <span aria-hidden="true" className="h-4 w-1 shrink-0" style={{ backgroundColor: color }} />
                 <BrandLogo
                   src={getOrgLogos(m.orgLabel).primary}
                   fallbackSrc={getOrgLogos(m.orgLabel).fallback}
                   label={m.orgLabel}
                   color={color}
-                  size={17}
+                  size={18}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-[12px] font-semibold">{m.model}</span>
+                    <span className="truncate text-[12.5px] font-semibold">{m.model}</span>
                     <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
                       {onAskAboutArenaModel && (
                         <button
+                          type="button"
+                          aria-label={`Ask Antigravity about ${m.model}`}
                           onClick={() => onAskAboutArenaModel({ ...m, boardLabel: activeBoardLabel, snapshotDate })}
-                          className="p-0.5 opacity-0 transition hover:text-[#10B981] group-hover:opacity-80"
+                          className="p-0.5 opacity-65 transition hover:opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                           title={`Ask Antigravity about ${m.model}`}
                         >
-                          <MessageSquare className="h-3 w-3 text-[#10B981]" />
+                          <MessageSquare className="h-3.5 w-3.5 sd-text-positive" aria-hidden="true" />
                         </button>
                       )}
                       {d !== null && d !== 0 ? (
                         <span
-                          className={`text-[9px] font-semibold ${
-                            d > 0 ? 'text-[#059669]' : 'text-[#DC2626]'
+                          className={`text-[9.5px] font-semibold ${
+                            d > 0 ? 'sd-text-positive' : 'sd-text-negative'
                           }`}
                         >
                           {d > 0 ? `+${d}` : d}
                         </span>
                       ) : m.ci !== null ? (
-                        <span className="text-[9px]" style={{ color: 'var(--sd-ink-muted)' }}>
+                        <span className="text-[9.5px]" style={{ color: 'var(--sd-ink-muted)' }}>
                           ±{m.ci}
                         </span>
                       ) : null}
@@ -182,7 +193,7 @@ const LMArenaWidget = React.memo(function LMArenaWidget({ data, onAskAboutArenaM
                     </div>
                   </div>
                   <div
-                    className="mt-1 h-[3px] w-full overflow-hidden"
+                    className="mt-1.5 h-[3.5px] w-full overflow-hidden"
                     style={{ backgroundColor: 'var(--sd-rule-faint)' }}
                   >
                     <div

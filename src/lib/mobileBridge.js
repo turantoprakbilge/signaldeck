@@ -915,15 +915,32 @@ export function initSignalDeckMobile() {
 
   const syncStatusBar = () => {
     const isCarbon = config.theme === 'carbon';
-    StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: isCarbon ? '#0f0f0e' : '#f2eee4' }).catch(() => {});
+    const bgHex = isCarbon ? '#0d0d0c' : '#f1ece1';
+    StatusBar.setBackgroundColor({ color: bgHex }).catch(() => {});
     StatusBar.setStyle({ style: isCarbon ? Style.Dark : Style.Light }).catch(() => {});
+    try {
+      window.DeckUpdateBridge?.setSystemBars?.(bgHex, isCarbon);
+    } catch {}
   };
   syncStatusBar();
 
   CapApp.addListener('backButton', () => {
-    const drawerClose = document.querySelector('aside button[aria-label*="Close"], aside button');
-    if (document.querySelector('div.fixed.inset-0.z-50') && drawerClose) { drawerClose.click(); return; }
+    const openSelect = document.querySelector('[data-sd-select-open="true"]');
+    if (openSelect) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return;
+    }
+    const openDialog = document.querySelector('dialog[open]');
+    if (openDialog) {
+      openDialog.close();
+      return;
+    }
+    const openDrawer = document.querySelector('.sd-drawer-root[data-state="open"]');
+    const drawerClose = openDrawer?.querySelector('button[aria-label*="Close"]');
+    if (drawerClose) {
+      drawerClose.click();
+      return;
+    }
     if (!config.media?.collapsed && window.innerWidth <= 900) {
       config = { ...config, media: { ...config.media, collapsed: true } };
       emit('config:updated', config);

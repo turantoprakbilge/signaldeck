@@ -8,6 +8,8 @@ import StreamingMarkdown, {
   formatCopyLiveMessage,
   openLinkExternal
 } from './StreamingMarkdown';
+import { useAnimatedPresence } from '../lib/useAnimatedPresence';
+import SignalSelect from './SignalSelect';
 
 const QUICK_PROMPTS = [
   'Search the web: any major AI model releases in the last 48 hours?',
@@ -64,10 +66,10 @@ const AssistantMessageCard = React.memo(function AssistantMessageCard({
       }}
     >
       <div
-        className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[8.5px] uppercase tracking-[0.12em]"
+        className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.1em]"
         style={{ color: 'var(--sd-ink-muted)' }}
       >
-        <span className="truncate pr-1 font-bold text-[#FF4D1C]">
+        <span className="truncate pr-1 font-bold sd-text-accent">
           Antigravity{modelLabel ? ` · ${modelLabel}` : ''}
         </span>
         <div className="flex shrink-0 items-center gap-2">
@@ -125,9 +127,9 @@ const AssistantMessageCard = React.memo(function AssistantMessageCard({
           onOpenImage={onOpenImage}
         />
       ) : (
-        <div className="flex items-center gap-2 font-mono text-[10px] text-[#10B981]">
+        <div className="flex items-center gap-2 font-mono text-[10.5px] sd-text-positive">
           <span className="h-2 w-2 animate-ping rounded-full bg-[#10B981]" aria-hidden="true" />
-          <span>{streamPhase || (webEnabled ? 'Researching & running tools...' : 'Analyzing snapshot...')}</span>
+          <span>{streamPhase || (webEnabled ? 'Researching & running tools…' : 'Analyzing snapshot…')}</span>
         </div>
       )}
 
@@ -216,6 +218,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState(null);
+  const [renderedLightbox, setRenderedLightbox] = useState(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [streamPhase, setStreamPhase] = useState('');
@@ -229,11 +232,17 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const scrollRef = useRef(null);
+  const panelRef = useRef(null);
+  const prevFocusRef = useRef(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const lightboxRef = useRef(null);
+  const lightboxClearTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
   const focusTimerRef = useRef(null);
+  const { mounted, state: drawerState } = useAnimatedPresence(open, 210);
+  const { mounted: scrollBtnMounted, state: scrollBtnState } = useAnimatedPresence(showScrollBottom, 160);
+  const { mounted: dragOverlayMounted, state: dragOverlayState } = useAnimatedPresence(dragOver, 140);
   const messagesRef = useRef(messages);
   const activeReqRef = useRef('');
   const streamMsgIdRef = useRef('');
@@ -282,6 +291,7 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    if (lightboxClearTimerRef.current) clearTimeout(lightboxClearTimerRef.current);
     if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
     if (streamRafRef.current) cancelAnimationFrame(streamRafRef.current);
   }, []);
@@ -352,10 +362,21 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
   }, [scheduleStreamPaint]);
 
   useEffect(() => {
+    if (lightboxClearTimerRef.current) {
+      clearTimeout(lightboxClearTimerRef.current);
+      lightboxClearTimerRef.current = null;
+    }
     const dlg = lightboxRef.current;
-    if (!dlg) return;
-    if (lightbox && !dlg.open) dlg.showModal();
-    if (!lightbox && dlg.open) dlg.close();
+    if (lightbox) {
+      setRenderedLightbox(lightbox);
+      if (dlg && !dlg.open) dlg.showModal();
+    } else {
+      if (dlg && dlg.open) dlg.close();
+      lightboxClearTimerRef.current = setTimeout(() => {
+        lightboxClearTimerRef.current = null;
+        setRenderedLightbox(null);
+      }, 190);
+    }
   }, [lightbox]);
 
   const labelForModel = useCallback((id) => {
@@ -369,9 +390,20 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
 
   useEffect(() => {
     if (open) {
+      prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
       focusTimerRef.current = setTimeout(() => inputRef.current?.focus(), 60);
       warmEngine(false);
+    } else {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+      setDragOver(false);
+      setLightbox((cur) => (cur ? null : cur));
+      if (prevFocusRef.current && panelRef.current?.contains(document.activeElement)) {
+        prevFocusRef.current.focus({ preventScroll: true });
+      }
     }
   }, [open, warmEngine]);
 
@@ -595,8 +627,9 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
     ];
   }, [messages, loading, streamMsgId, streamText, selectedModel, webEnabled]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
+  const isClosing = drawerState === 'closing';
   const isMobileApp =
     typeof document !== 'undefined' &&
     ['android', 'ios'].includes(document.documentElement.dataset.platform || '');
@@ -608,10 +641,22 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         : modelOptions[0]?.id || DEFAULT_MODEL_ID);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="flex-1 bg-black/45" onClick={onClose} />
+    <div
+      className="sd-drawer-root fixed inset-0 z-50 flex justify-end"
+      data-state={drawerState}
+      aria-hidden={isClosing || undefined}
+    >
+      <div
+        className="sd-drawer-backdrop flex-1"
+        data-state={drawerState}
+        onClick={onClose}
+      />
       <aside
-        className="sd-ai-drawer sd-contain-widget relative flex h-[100dvh] max-h-[100dvh] w-full max-w-[500px] flex-col border-l-2 shadow-2xl"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        data-state={drawerState}
+        className="sd-drawer-panel sd-ai-drawer sd-contain-widget relative flex h-[100dvh] max-h-[100dvh] w-full max-w-[500px] flex-col border-l-2 shadow-2xl"
         style={{
           backgroundColor: 'var(--sd-drawer-bg)',
           borderColor: 'var(--sd-rule)',
@@ -622,14 +667,17 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         onDrop={handleDrop}
         aria-label="Ask Antigravity AI Assistant"
       >
-        {dragOver && (
-          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-[#FF4D1C] bg-black/75 font-mono text-[12px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
+        {dragOverlayMounted && (
+          <div
+            data-state={dragOverlayState}
+            className="sd-drop-overlay pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-[#FF4D1C] bg-black/75 font-mono text-[12px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]"
+          >
             Drop images or files to attach
           </div>
         )}
 
         {/* Matte-Carbon Hardware Header */}
-        <div className="hw-deck flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2C28] px-3 py-2.5 sm:px-4 sm:py-3">
+        <div className="hw-deck sd-drawer-header-pad flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2C28] px-3 py-2.5 sm:px-4 sm:py-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 animate-led-blink rounded-full bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.85)]" />
@@ -707,19 +755,18 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
           >
             Model
           </label>
-          <select
+          <SignalSelect
             id="sd-ai-model-select"
+            name="aiModel"
             value={selectModelValue}
-            onChange={(e) => onChangeModel?.(e.target.value)}
-            className="min-w-0 flex-1 cursor-pointer border border-[#35322E] bg-[#171614] px-2 py-1 font-mono text-[10px] font-semibold text-[#F4F1EA] outline-none focus:border-[#FF4D1C]"
+            options={modelOptions.map((m) => ({ value: m.id, label: m.label }))}
+            onChange={(val) => onChangeModel?.(val)}
+            tone="dark"
+            size="sm"
+            suspended={!open}
             title="Select Gemini Helium (Low / Medium) or API Backup (also used for news summaries & hourly brief)"
-          >
-            {modelOptions.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+            className="min-w-0 flex-1"
+          />
         </div>
 
         {/* Messages Stream + Floating Jump-to-Latest Button */}
@@ -734,18 +781,20 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
           >
             {renderedMessages.length === 0 && (
               <div className="space-y-4">
-                <div
-                  className="border-l-2 border-[#FF4D1C] px-3 py-2"
-                  style={{ backgroundColor: 'var(--sd-accent-soft)' }}
-                >
-                  <div className="flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-[#FF4D1C]">
-                    <Terminal className="h-3 w-3" aria-hidden="true" />
-                    Full Desktop Antigravity Copilot
-                  </div>
-                  <p className="mt-1 text-[12px] leading-[1.48]" style={{ color: 'var(--sd-ink-secondary)' }}>
-                    Same tools as your Antigravity desktop app: <strong className="font-semibold">live web search</strong>, MCP plugins, <strong className="font-semibold">image generation</strong>, file/screenshot upload, and multi-turn memory — plus live context for Artificial Analysis, LMArena, markets &amp; news.
-                  </p>
+              <div
+                className="border-l-2 border-[#FF4D1C] px-3 py-2.5"
+                style={{ backgroundColor: 'var(--sd-accent-soft)' }}
+              >
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.11em] sd-text-accent">
+                  <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isMobileApp ? 'SignalDeck Mobile Copilot' : 'Full Desktop Antigravity Copilot'}
                 </div>
+                <p className="mt-1 text-[12.5px] leading-[1.5]" style={{ color: 'var(--sd-ink-secondary)' }}>
+                  {isMobileApp
+                    ? 'Ask about live benchmarks, headlines, or markets. Add your Gemini API key or proxy URL in Control Deck → AI Connection to enable live search, code execution, and URL reading.'
+                    : 'Same tools as your Antigravity desktop app: live web search, MCP plugins, image generation, file/screenshot upload, and multi-turn memory — plus live context for Artificial Analysis, LMArena, markets & news.'}
+                </p>
+              </div>
 
                 <div>
                   <div
@@ -798,14 +847,16 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             {error && (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-2 border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 font-mono text-[10.5px] text-[#DC2626]"
+                className="flex flex-wrap items-center justify-between gap-2 border px-3 py-2 font-mono text-[10.5px] sd-text-error"
+                style={{ borderColor: 'var(--sd-error-text)', backgroundColor: 'rgba(220, 38, 38, 0.1)' }}
               >
                 <span className="min-w-0 flex-1 break-words">{error}</span>
                 {failedRetry && !loading && (
                   <button
                     type="button"
                     onClick={() => sendQuestion(failedRetry.question, { isRetry: true, attachments: failedRetry.attachments })}
-                    className="inline-flex shrink-0 items-center gap-1 border border-[#DC2626] px-2 py-0.5 text-[9px] font-bold uppercase transition hover:bg-[#DC2626] hover:text-white"
+                    className="inline-flex shrink-0 items-center gap-1 border px-2 py-0.5 text-[9px] font-bold uppercase transition hover:opacity-85"
+                    style={{ borderColor: 'var(--sd-error-text)' }}
                   >
                     <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" /> Retry
                   </button>
@@ -814,9 +865,10 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
             )}
           </div>
 
-          {showScrollBottom && (
+          {scrollBtnMounted && (
             <button
               type="button"
+              data-state={scrollBtnState}
               onClick={() => scrollToBottom('smooth')}
               className="sd-scroll-latest-btn"
               aria-label="Scroll to latest message"
@@ -906,12 +958,13 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
               }}
               placeholder={
                 uploading
-                  ? 'Uploading attachment...'
+                  ? 'Uploading attachment…'
                   : isMobileApp
-                    ? 'Ask about benchmarks, news, markets, or search the web...'
-                    : 'Ask anything, search the web, paste an image (Ctrl+V)...'
+                    ? 'Ask about benchmarks, news, markets, or search the web…'
+                    : 'Ask anything, search the web, paste an image (Ctrl+V)…'
               }
-              className="min-w-0 flex-1 resize-none border bg-transparent px-2.5 py-2 text-[12px] outline-none focus:border-[#FF4D1C]"
+              enterKeyHint="send"
+              className="min-w-0 flex-1 resize-none border bg-transparent px-2.5 py-2 text-[12.5px] outline-none focus:border-[#FF4D1C]"
               style={{ borderColor: 'var(--sd-rule-soft)' }}
               disabled={loading}
             />
@@ -944,32 +997,32 @@ const AiAssistantDrawer = React.memo(function AiAssistantDrawer({
         onClick={(e) => { if (e.target === lightboxRef.current) setLightbox(null); }}
         onClose={() => setLightbox(null)}
         onCancel={(e) => { e.stopPropagation(); setLightbox(null); }}
-        className="max-h-[90vh] max-w-[90vw] border bg-[#0E0E0D] p-2 text-[#F4F1EA] backdrop:bg-black/80"
+        className="sd-lightbox max-h-[90vh] max-w-[90vw] border bg-[#0E0E0D] p-2 text-[#F4F1EA]"
         style={{ borderColor: '#35322E' }}
       >
-        {lightbox && (
+        {renderedLightbox && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-4 border-b border-[#2E2C28] pb-1.5 font-mono text-[10px]">
-              <span className="truncate">{lightbox.alt || 'Image preview'}</span>
+              <span className="truncate">{renderedLightbox.alt || 'Image preview'}</span>
               <div className="flex items-center gap-2">
                 <a
-                  href={lightbox.src}
-                  download={sanitizeDownloadName(lightbox.alt)}
-                  className="inline-flex items-center gap-1 hover:text-[#FF4D1C]"
+                  href={renderedLightbox.src}
+                  download={sanitizeDownloadName(renderedLightbox.alt)}
+                  className="inline-flex items-center gap-1 transition-colors hover:text-[#FF4D1C]"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" /> Save
                 </a>
                 <button
                   type="button"
                   onClick={() => setLightbox(null)}
-                  className="hover:text-[#FF4D1C]"
+                  className="transition-colors hover:text-[#FF4D1C]"
                   aria-label="Close image preview"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
-            <img src={lightbox.src} alt={lightbox.alt} className="max-h-[80vh] max-w-[85vw] object-contain" />
+            <img src={renderedLightbox.src} alt={renderedLightbox.alt} className="max-h-[80vh] max-w-[85vw] object-contain" />
           </div>
         )}
       </dialog>

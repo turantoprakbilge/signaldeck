@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, ListMusic, LogIn, LogOut, Play, RefreshCw, Trash2 } from 'lucide-react';
 import MediaThumb from './MediaThumb';
+import CollapsePanel from '../CollapsePanel';
 
 // Module-level cache so expanded tracklists survive tab switches without re-fetching
 const playlistTracksCache = new Map();
@@ -227,13 +228,13 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
   };
 
   return (
-    <div className="hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-3">
+    <div className="sd-panel-fade hw-scroll sd-main-scroll absolute inset-0 flex flex-col gap-3 overflow-y-auto bg-[#111110] p-3">
       <form onSubmit={handleImportPlaylist} className="hw-well shrink-0 space-y-2 p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
           <span className="font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[#FF4D6D]">
             Import Playlist · No Login
           </span>
-          <span className="font-mono text-[7.5px] uppercase tracking-[0.06em] text-[#7D786E]">
+          <span className="font-mono text-[7.5px] uppercase tracking-[0.06em] text-[#9E988C]">
             Public / Unlisted
           </span>
         </div>
@@ -242,15 +243,15 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
             type="text"
             value={playlistInput}
             onChange={(e) => setPlaylistInput(e.target.value)}
-            placeholder="Playlist URL or PL... ID"
-            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10px] text-[#F4F1EA] placeholder-[#656056] outline-none focus:border-[#FF0033]"
+            placeholder="Playlist URL or PL… ID"
+            className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-2 font-mono text-[11px] text-[#F4F1EA] placeholder-[#8E897E] outline-none focus:border-[#FF0033]"
           />
           <button
             type="submit"
             disabled={playlistBusy}
-            className="shrink-0 border border-[#FF0033] bg-[#FF0033] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0] hover:brightness-110 disabled:opacity-60"
+            className="shrink-0 border border-[#C80028] bg-[#C80028] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#FAF7F0] hover:brightness-110 disabled:opacity-60"
           >
-            {playlistBusy ? '...' : 'IMPORT'}
+            {playlistBusy ? '…' : 'IMPORT'}
           </button>
         </div>
         {playlistErr && <div className="font-mono text-[9px] text-[#FF4D1C]">{playlistErr}</div>}
@@ -292,6 +293,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                 <div className="flex items-center gap-2 p-2">
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => handleTogglePlaylistTracks(pl)}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
@@ -339,7 +341,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                     <button
                       type="button"
                       onClick={() => handleRemoveImportedPlaylist(pl.listId)}
-                      className="p-1 text-[#7D786E] hover:text-[#FF4D1C]"
+                      className="p-1 text-[#9E988C] hover:text-[#FF7A4D]"
                       title="Remove"
                       aria-label={`Remove ${pl.title}`}
                     >
@@ -347,10 +349,10 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                     </button>
                   )}
                 </div>
-                {isOpen && (
+                <CollapsePanel open={isOpen} lazyMount={true} exitDurationMs={230}>
                   <div className="hw-scroll max-h-[260px] divide-y divide-[#22211E] overflow-y-auto border-t border-[#262421] bg-[#0F0F0E]">
                     {isBusy ? (
-                      <div className="p-3 text-center font-mono text-[9px] text-[#8E897E]">Loading tracks...</div>
+                      <div className="p-3 text-center font-mono text-[9px] text-[#8E897E]">Loading tracks…</div>
                     ) : tracks.length === 0 ? (
                       <div className="p-3 text-center font-mono text-[9px] text-[#8E897E]">
                         Click Play to open directly in player (or open in Brave if private).
@@ -363,25 +365,25 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                           onClick={() => onPlayYtm(t.url || `https://music.youtube.com/watch?v=${t.videoId}&list=${pl.listId}`, t.title)}
                           className={`${idx >= 8 ? 'cv-track-row ' : ''}flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-[#1B1A18]`}
                         >
-                          <span className="w-4 shrink-0 font-mono text-[8.5px] text-[#6F6A60]">{idx + 1}</span>
+                          <span className="w-4 shrink-0 font-mono text-[8.5px] text-[#9E988C]">{idx + 1}</span>
                           <MediaThumb
                             src={t.thumbnail}
                             width={28}
                             height={28}
                             loading="lazy"
                             className="h-7 w-7 shrink-0 object-cover"
-                            fallbackClassName="flex h-7 w-7 shrink-0 items-center justify-center bg-[#1D1C1A] text-[#6F6A60]"
+                            fallbackClassName="flex h-7 w-7 shrink-0 items-center justify-center bg-[#1D1C1A] text-[#9E988C]"
                             fallback={<ListMusic className="h-3 w-3" />}
                           />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-[10.5px] font-medium text-[#F4F1EA]">{t.title}</div>
-                            <div className="truncate font-mono text-[8px] text-[#8E897E]">{t.artist}{t.duration ? ` · ${t.duration}` : ''}</div>
+                            <div className="truncate font-mono text-[8.5px] text-[#9E988C]">{t.artist}{t.duration ? ` · ${t.duration}` : ''}</div>
                           </div>
                         </button>
                       ))
                     )}
                   </div>
-                )}
+                </CollapsePanel>
               </div>
             );
           })
@@ -424,7 +426,7 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
           </div>
         )}
 
-        {(showOauthForm || (!googleAuth.connected && oauthErr)) && (
+        <CollapsePanel open={showOauthForm || (!googleAuth.connected && Boolean(oauthErr))} exitDurationMs={230}>
           <form onSubmit={handleConnectGoogleOAuth} className="space-y-1.5 pt-1">
             <input
               type="text"
@@ -444,10 +446,10 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
               <button
                 type="submit"
                 disabled={oauthBusy}
-                className="flex flex-1 items-center justify-center gap-1.5 border border-[#10B981] bg-[#10B981] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#0B0B0A] hover:brightness-110 disabled:opacity-60"
+                className="flex flex-1 items-center justify-center gap-1.5 border border-[#10B981] bg-[#10B981] px-2.5 py-1.5 font-mono text-[9px] font-bold uppercase text-[#0B0B0A] transition-[filter,transform] hover:brightness-110 active:translate-y-[1px] disabled:opacity-60"
               >
-                <LogIn className="h-3 w-3" />
-                {oauthBusy ? 'Waiting for browser...' : 'Connect in Browser'}
+                <LogIn className="h-3 w-3" aria-hidden="true" />
+                {oauthBusy ? 'Waiting for browser…' : 'Connect in Browser'}
               </button>
               <button
                 type="button"
@@ -458,11 +460,11 @@ const YtmLibraryPanel = React.memo(function YtmLibraryPanel({
                 Get ID
               </button>
             </div>
-            <div className="font-mono text-[8px] leading-snug text-[#7D786E]">
+            <div className="font-mono text-[8px] leading-snug text-[#9E988C]">
               Enable <strong>YouTube Data API v3</strong> → Create OAuth Client ID (<strong>Desktop app</strong>). Tokens are encrypted via Windows DPAPI.
             </div>
           </form>
-        )}
+        </CollapsePanel>
         {oauthErr && <div className="font-mono text-[9px] text-[#FF4D1C]">{oauthErr}</div>}
       </div>
     </div>

@@ -3,8 +3,9 @@ import { ArrowUpRight, MessageSquare } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import { getOrgLogos } from '../lib/logos';
 import { formatContext, formatPrice, formatParams, getOrgColor, openExternal } from '../lib/format';
+import { CompactRowsSkeleton } from './SkeletonBlock';
 
-const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openrouter, onAskAboutDrop }) {
+const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openrouter, loading = false, onAskAboutDrop }) {
   const [tab, setTab] = useState('epoch');
   const epochDrops = useMemo(() => (epoch?.recentDrops || []).slice(0, 10), [epoch?.recentDrops]);
   const orDrops = useMemo(
@@ -28,33 +29,30 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
       : openrouter?.sourceUrl || 'https://openrouter.ai/models';
 
   const safeFirstUrl = (raw) => String(raw || '').match(/https?:\/\/[^\s<>")'\]]+/)?.[0] || '';
+  const activeRows = tab === 'epoch' ? epochDrops : orDrops;
 
   return (
-    <section
-      className="sd-contain-widget flex h-full min-w-0 flex-col overflow-hidden border"
-      style={{
-        borderColor: 'var(--sd-rule)',
-        backgroundColor: 'var(--sd-surface)'
-      }}
-    >
+    <section className="sd-editorial-card sd-contain-widget flex h-full min-w-0 flex-col overflow-hidden">
       {/* Header */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-3.5 sm:py-2.5"
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-3.5"
         style={{ borderColor: 'var(--sd-rule-soft)' }}
       >
         <div>
-          <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.15em]">
+          <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.13em]">
             <span>Release Ledger</span>
             <button
+              type="button"
+              aria-label={`Open ${tab === 'epoch' ? 'Epoch AI' : 'OpenRouter'} source`}
               onClick={() => openExternal(sourceUrl)}
-              className="opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
+              className="opacity-65 transition hover:sd-text-accent hover:opacity-100"
               title={`Open ${tab === 'epoch' ? 'Epoch AI' : 'OpenRouter'} source`}
             >
-              <ArrowUpRight className="h-3 w-3" />
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
           <div
-            className="font-mono text-[9px] uppercase tracking-[0.1em]"
+            className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em]"
             style={{ color: 'var(--sd-ink-muted)' }}
           >
             {subtitle}
@@ -64,21 +62,33 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
           {['epoch', 'openrouter'].map((k) => (
             <button
               key={k}
+              type="button"
+              aria-pressed={tab === k}
               onClick={() => setTab(k)}
-              className={`px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] transition ${
-                tab === k ? 'bg-[#151412] text-[#F4F1EA]' : 'border opacity-70 hover:opacity-100'
+              className={`sd-press-chip px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.07em] ${
+                tab === k ? 'sd-chip-active' : 'border opacity-80 hover:opacity-100'
               }`}
-              style={tab === k ? undefined : { borderColor: 'var(--sd-rule-soft)' }}
+              style={tab === k ? undefined : { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)' }}
             >
-              {k === 'epoch' ? 'EPOCH AI' : 'OPENROUTER'}
+              {k === 'epoch' ? 'Epoch AI' : 'OpenRouter'}
             </button>
           ))}
         </div>
       </div>
 
       {/* Ledger Rows */}
-      <div className="flex-1 divide-y px-2.5 sm:px-3.5" style={{ borderColor: 'var(--sd-rule-faint)' }}>
-        {tab === 'epoch' ? (
+      <div
+        key={tab}
+        className="sd-panel-fade flex-1 divide-y px-3 sm:px-3.5"
+        style={{ borderColor: 'var(--sd-rule-faint)' }}
+      >
+        {loading && activeRows.length === 0 ? (
+          <CompactRowsSkeleton rows={6} />
+        ) : activeRows.length === 0 ? (
+          <div className="py-10 text-center font-mono text-[11px]" style={{ color: 'var(--sd-ink-muted)' }}>
+            No {tab === 'epoch' ? 'Epoch AI' : 'OpenRouter'} releases loaded yet.
+          </div>
+        ) : tab === 'epoch' ? (
           epochDrops.map((d) => {
             const color = getOrgColor(d.orgLabel);
             const params = formatParams(d.parameters);
@@ -87,53 +97,57 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
             return (
               <div
                 key={`${d.publicationDate}-${d.model}`}
-                className="flex items-center justify-between gap-2 py-2"
+                className="flex items-center justify-between gap-2 py-2.5"
                 style={{ borderColor: 'var(--sd-rule-faint)' }}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className="shrink-0 font-mono text-[9px] tabular-nums"
+                    className="w-9 shrink-0 font-mono text-[9.5px] tabular-nums"
                     style={{ color: 'var(--sd-ink-muted)' }}
                   >
                     {d.publicationDate.slice(5)}
                   </span>
-                  <span className="h-2.5 w-0.5 shrink-0" style={{ backgroundColor: color }} />
+                  <span aria-hidden="true" className="h-3 w-0.5 shrink-0" style={{ backgroundColor: color }} />
                   <BrandLogo
                     src={getOrgLogos(d.orgLabel).primary}
                     fallbackSrc={getOrgLogos(d.orgLabel).fallback}
                     label={d.orgLabel}
                     color={color}
-                    size={16}
+                    size={18}
                   />
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-semibold">{d.model}</div>
+                    <div className="truncate text-[12.5px] font-semibold">{d.model}</div>
                     <div
-                      className="truncate font-mono text-[9px]"
+                      className="truncate font-mono text-[9.5px]"
                       style={{ color: 'var(--sd-ink-muted)' }}
                     >
                       {d.orgLabel}
                       {params ? ` · ${params}` : ''}
-                      {d.openWeights ? ' · OPEN' : isLimited ? ' · LIMITED' : ''}
+                      {d.openWeights ? ' · Open' : isLimited ? ' · Limited' : ''}
                     </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {onAskAboutDrop && (
                     <button
+                      type="button"
+                      aria-label={`Ask Antigravity about ${d.model}`}
                       onClick={() => onAskAboutDrop(d, 'Epoch AI')}
-                      className="p-1 opacity-50 transition hover:opacity-100"
+                      className="p-1 opacity-65 transition hover:opacity-100"
                       title={`Ask Antigravity about ${d.model}`}
                     >
-                      <MessageSquare className="h-3 w-3 text-[#10B981]" />
+                      <MessageSquare className="h-3.5 w-3.5 sd-text-positive" aria-hidden="true" />
                     </button>
                   )}
                   {href && (
                     <button
+                      type="button"
+                      aria-label={`Open link for ${d.model}`}
                       onClick={() => openExternal(href)}
-                      className="shrink-0 p-1 opacity-55 transition hover:text-[#FF4D1C] hover:opacity-100"
+                      className="shrink-0 p-1 opacity-65 transition hover:sd-text-accent hover:opacity-100"
                       title={`Open ${href}`}
                     >
-                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -147,28 +161,28 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
             return (
               <div
                 key={m.id}
-                className="flex items-center justify-between gap-2 py-2"
+                className="flex items-center justify-between gap-2 py-2.5"
                 style={{ borderColor: 'var(--sd-rule-faint)' }}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className="shrink-0 font-mono text-[9px] tabular-nums"
+                    className="w-9 shrink-0 font-mono text-[9.5px] tabular-nums"
                     style={{ color: 'var(--sd-ink-muted)' }}
                   >
                     {dateStr}
                   </span>
-                  <span className="h-2.5 w-0.5 shrink-0" style={{ backgroundColor: color }} />
+                  <span aria-hidden="true" className="h-3 w-0.5 shrink-0" style={{ backgroundColor: color }} />
                   <BrandLogo
                     src={getOrgLogos(m.provider).primary}
                     fallbackSrc={getOrgLogos(m.provider).fallback}
                     label={m.provider}
                     color={color}
-                    size={16}
+                    size={18}
                   />
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-semibold">{m.name}</div>
+                    <div className="truncate text-[12.5px] font-semibold">{m.name}</div>
                     <div
-                      className="truncate font-mono text-[9px]"
+                      className="truncate font-mono text-[9.5px]"
                       style={{ color: 'var(--sd-ink-muted)' }}
                     >
                       {m.provider} · {formatContext(m.contextLength)}
@@ -178,14 +192,16 @@ const ModelDropsWidget = React.memo(function ModelDropsWidget({ epoch, openroute
                 <div className="flex shrink-0 items-center gap-1.5">
                   {onAskAboutDrop && (
                     <button
+                      type="button"
+                      aria-label={`Ask Antigravity about ${m.name}`}
                       onClick={() => onAskAboutDrop(m, 'OpenRouter')}
-                      className="p-1 opacity-50 transition hover:opacity-100"
+                      className="p-1 opacity-65 transition hover:opacity-100"
                       title={`Ask Antigravity about ${m.name}`}
                     >
-                      <MessageSquare className="h-3 w-3 text-[#10B981]" />
+                      <MessageSquare className="h-3.5 w-3.5 sd-text-positive" aria-hidden="true" />
                     </button>
                   )}
-                  <span className="shrink-0 font-mono text-[9.5px] font-semibold tabular-nums text-[#FF4D1C]">
+                  <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums sd-text-accent">
                     {formatPrice(m.blendedPer1M)}
                   </span>
                 </div>

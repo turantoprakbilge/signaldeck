@@ -18,6 +18,23 @@ const FloatingPipWidget = lazy(() => import('./widgets/FloatingPipWidget'));
 const params = new URLSearchParams(window.location.search);
 const widgetMode = params.get('widget');
 
+// Apply persisted theme synchronously before first React paint to avoid light-mode flash in Carbon theme.
+let initialTheme = params.get('theme');
+if (initialTheme !== 'carbon' && initialTheme !== 'broadsheet') {
+  try {
+    const rawCfg = window.localStorage?.getItem('sd-mobile-config-v2');
+    const parsedCfg = rawCfg ? JSON.parse(rawCfg) : null;
+    if (parsedCfg?.theme === 'carbon' || parsedCfg?.theme === 'broadsheet') {
+      initialTheme = parsedCfg.theme;
+    }
+  } catch {}
+}
+if (initialTheme === 'carbon' || initialTheme === 'broadsheet') {
+  document.documentElement.setAttribute('data-theme', initialTheme);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', initialTheme === 'carbon' ? '#0d0d0c' : '#f1ece1');
+}
+
 let RootComponent = App;
 if (widgetMode === 'benchmarks') RootComponent = FloatingBenchmarksWidget;
 else if (widgetMode === 'news') RootComponent = FloatingNewsWidget;

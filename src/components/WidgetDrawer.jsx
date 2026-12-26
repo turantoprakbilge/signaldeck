@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Sun, Moon, Bell, BellOff, Clock, KeyRound } from 'lucide-react';
 import { isNativeMobile } from '../lib/mobileHttp';
 import { getMobileAiSettings, saveMobileAiSettings } from '../lib/mobileBridge';
+import { useAnimatedPresence } from '../lib/useAnimatedPresence';
+import SignalSelect from './SignalSelect';
+import SwitchToggle from './SwitchToggle';
 
 const IN_APP_WIDGETS = [
   { id: 'media', label: 'TP-1 Sound & Vision Deck', desc: 'Spotify, YouTube Music, YouTube & Live SMTC' },
@@ -30,9 +33,28 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
   aiModelsInfo = { defaultModel: 'gemini-helium-low', models: [] }
 }) {
   const [aiSettings, setAiSettings] = useState(() => (typeof getMobileAiSettings === 'function' ? getMobileAiSettings() : { geminiApiKey: '', aiProxyUrl: '' }));
+  const { mounted, state } = useAnimatedPresence(open, 210);
+  const panelRef = useRef(null);
+  const prevFocusRef = useRef(null);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (open) {
+      prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const t = window.setTimeout(() => {
+        const closeBtn = panelRef.current?.querySelector('.sd-drawer-close');
+        closeBtn?.focus({ preventScroll: true });
+      }, 40);
+      return () => window.clearTimeout(t);
+    }
+    if (prevFocusRef.current && panelRef.current?.contains(document.activeElement)) {
+      prevFocusRef.current.focus({ preventScroll: true });
+    }
+    return undefined;
+  }, [open]);
 
+  if (!mounted) return null;
+
+  const isClosing = state === 'closing';
   const w = config?.widgets || {};
   const fw = config?.floatingWidgets || {};
   const isCarbon = config?.theme === 'carbon';
@@ -45,10 +67,23 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
         : modelOptions[0]?.id || 'gemini-helium-low');
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="flex-1 bg-black/45" onClick={onClose} />
+    <div
+      className="sd-drawer-root fixed inset-0 z-50 flex justify-end"
+      data-state={state}
+      aria-hidden={isClosing || undefined}
+    >
+      <div
+        className="sd-drawer-backdrop flex-1"
+        data-state={state}
+        onClick={onClose}
+      />
       <aside
-        className="sd-contain-widget flex h-full w-full max-w-[340px] flex-col border-l-2 shadow-2xl"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Control Deck"
+        data-state={state}
+        className="sd-drawer-panel sd-contain-widget flex h-[100dvh] max-h-[100dvh] w-full max-w-[356px] flex-col border-l-2 shadow-2xl"
         style={{
           backgroundColor: 'var(--sd-drawer-bg)',
           borderColor: 'var(--sd-rule)',
@@ -56,54 +91,64 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
         }}
       >
         <div
-          className="rule-double-b flex items-center justify-between px-4 py-3"
+          className="rule-double-b sd-drawer-header-pad flex items-center justify-between px-4 py-3.5"
           style={{ borderColor: 'var(--sd-rule)' }}
         >
           <div>
-            <div className="font-mono text-[10.5px] font-bold uppercase tracking-[0.16em]">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-[0.14em]">
               Control Deck
             </div>
             <div
-              className="font-mono text-[9px] uppercase tracking-[0.1em]"
+              className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em]"
               style={{ color: 'var(--sd-ink-muted)' }}
             >
-              Theme, Widgets & Scheduler
+              Theme, Modules &amp; Scheduler
             </div>
           </div>
-          <button onClick={onClose} className="keycap-btn p-1.5">
-            <X className="h-3.5 w-3.5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="sd-drawer-close keycap-btn h-9 w-9 p-0"
+            aria-label="Close Control Deck"
+            title="Close (Esc)"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
           {/* Theme */}
           <div>
-            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+            <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em] sd-text-accent">
               Surface Theme
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
+                type="button"
+                aria-pressed={!isCarbon}
                 onClick={() => onUpdateConfig({ theme: 'broadsheet' })}
-                className={`flex items-center justify-center gap-1.5 border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] transition ${
+                className={`sd-press-chip flex min-h-[40px] items-center justify-center gap-1.5 border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.09em] ${
                   !isCarbon
-                    ? 'border-[#151412] bg-[#151412] text-[#F4F1EA]'
-                    : 'opacity-65 hover:opacity-100'
+                    ? 'sd-chip-active'
+                    : 'opacity-75 hover:opacity-100'
                 }`}
-                style={isCarbon ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+                style={isCarbon ? { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' } : undefined}
               >
-                <Sun className="h-3.5 w-3.5" />
+                <Sun className="h-3.5 w-3.5" aria-hidden="true" />
                 Broadsheet
               </button>
               <button
+                type="button"
+                aria-pressed={isCarbon}
                 onClick={() => onUpdateConfig({ theme: 'carbon' })}
-                className={`flex items-center justify-center gap-1.5 border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] transition ${
+                className={`sd-press-chip flex min-h-[40px] items-center justify-center gap-1.5 border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.09em] ${
                   isCarbon
-                    ? 'border-[#FF4D1C] bg-[#FF4D1C] text-[#0F0F0E]'
-                    : 'opacity-65 hover:opacity-100'
+                    ? 'sd-accent-fill'
+                    : 'opacity-75 hover:opacity-100'
                 }`}
-                style={!isCarbon ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+                style={!isCarbon ? { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' } : undefined}
               >
-                <Moon className="h-3.5 w-3.5" />
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
                 Carbon
               </button>
             </div>
@@ -111,7 +156,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
 
           {/* Player Dock Placement */}
           <div className="sd-desktop-only">
-            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+            <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em] sd-text-accent">
               Docked Player Side
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -120,13 +165,15 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
                 return (
                   <button
                     key={side}
+                    type="button"
+                    aria-pressed={active}
                     onClick={() => onUpdateConfig({ media: { dockSide: side } })}
-                    className={`border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.1em] transition ${
+                    className={`sd-press-chip border py-2 font-mono text-[10px] font-bold uppercase tracking-[0.09em] ${
                       active
-                        ? 'border-[#FF4D1C] bg-[#FF4D1C] text-[#FAF7F0]'
-                        : 'opacity-65 hover:opacity-100'
+                        ? 'sd-accent-fill'
+                        : 'opacity-75 hover:opacity-100'
                     }`}
-                    style={!active ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+                    style={!active ? { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' } : undefined}
                   >
                     Dock {side}
                   </button>
@@ -137,7 +184,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
 
           {/* Floating Desktop Widgets */}
           <div className="sd-desktop-only">
-            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+            <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em] sd-text-accent">
               Floating Desktop Widgets
             </div>
             <div className="space-y-2.5">
@@ -148,48 +195,52 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
                 { id: 'markets', label: 'Markets Ticker Card', desc: 'Live BTC, ETH, SOL, XRP & 14 stocks' }
               ].map((item) => {
                 const entry = fw[item.id] || { enabled: true, opacity: 0.96 };
+                const pct = Math.round((entry.opacity ?? 0.96) * 100);
                 return (
                   <div
                     key={item.id}
-                    className="border p-2.5"
+                    className="border p-3 transition-colors duration-150"
                     style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[12px] font-semibold">{item.label}</div>
-                        <div className="font-mono text-[9px]" style={{ color: 'var(--sd-ink-muted)' }}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-semibold">{item.label}</div>
+                        <div className="font-mono text-[9.5px]" style={{ color: 'var(--sd-ink-muted)' }}>
                           {item.desc}
                         </div>
                       </div>
-                      <button
-                        onClick={() => onToggleFloating(item.id, !entry.enabled)}
-                        className={`px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
-                          entry.enabled
-                            ? 'bg-[#FF4D1C] text-[#FAF7F0]'
-                            : 'border opacity-60'
-                        }`}
-                        style={!entry.enabled ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
-                      >
-                        {entry.enabled ? 'ON' : 'OFF'}
-                      </button>
+                      <SwitchToggle
+                        checked={Boolean(entry.enabled)}
+                        label={`Toggle ${item.label}`}
+                        tone="accent"
+                        onChange={(next) => onToggleFloating(item.id, next)}
+                      />
                     </div>
-                    <div className="mt-2.5 flex items-center gap-2 font-mono text-[9px]">
-                      <span style={{ color: 'var(--sd-ink-muted)' }}>OPACITY</span>
+                    <div className="mt-2.5 flex items-center gap-2 font-mono text-[9.5px]">
+                      <span style={{ color: 'var(--sd-ink-muted)' }}>Opacity</span>
                       <input
                         type="range"
                         min="0.5"
                         max="1"
                         step="0.02"
+                        aria-label={`${item.label} opacity`}
                         value={entry.opacity ?? 0.96}
                         onChange={(e) =>
                           onUpdateConfig({
                             floatingWidgets: { [item.id]: { opacity: parseFloat(e.target.value) } }
                           })
                         }
-                        className="flex-1 accent-[#FF4D1C]"
+                        className="sd-range flex-1"
+                        style={{
+                          '--attr-min': 0.5,
+                          '--attr-max': 1,
+                          '--control-value': entry.opacity ?? 0.96,
+                          '--slider-track-color': 'var(--sd-rule-soft)',
+                          '--slider-fill-color': 'var(--sd-accent)'
+                        }}
                       />
                       <span className="w-8 text-right tabular-nums">
-                        {Math.round((entry.opacity ?? 0.96) * 100)}%
+                        {pct}%
                       </span>
                     </div>
                   </div>
@@ -200,7 +251,7 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
 
           {/* In-App Modules */}
           <div>
-            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
+            <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em] sd-text-accent">
               In-App Modules
             </div>
             <div className="divide-y border" style={{ borderColor: 'var(--sd-rule-soft)' }}>
@@ -209,27 +260,24 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5"
+                    className="flex items-center justify-between gap-3 px-3 py-2.5"
                     style={{
                       backgroundColor: 'var(--sd-surface)',
                       borderColor: 'var(--sd-rule-faint)'
                     }}
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-[12px] font-semibold">{item.label}</div>
-                      <div className="truncate font-mono text-[9px]" style={{ color: 'var(--sd-ink-muted)' }}>
+                      <div className="truncate text-[12.5px] font-semibold">{item.label}</div>
+                      <div className="truncate font-mono text-[9.5px]" style={{ color: 'var(--sd-ink-muted)' }}>
                         {item.desc}
                       </div>
                     </div>
-                    <button
-                      onClick={() => onToggleInApp(item.id, !enabled)}
-                      className={`shrink-0 px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
-                        enabled ? 'bg-[#151412] text-[#F4F1EA]' : 'border opacity-55'
-                      }`}
-                      style={!enabled ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
-                    >
-                      {enabled ? 'ON' : 'OFF'}
-                    </button>
+                    <SwitchToggle
+                      checked={enabled}
+                      label={`Toggle ${item.label}`}
+                      tone="ink"
+                      onChange={(next) => onToggleInApp(item.id, next)}
+                    />
                   </div>
                 );
               })}
@@ -238,80 +286,88 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
 
           {/* Local AI Model (agy.exe) */}
           <div>
-            <div className="mb-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
-              {showMobileAi ? 'AI Model // Gemini API' : 'AI Model // agy.exe'}
-            </div>
-            <select
-              value={selectModelValue}
-              onChange={(e) => onUpdateConfig({ aiModel: e.target.value })}
-              className="w-full cursor-pointer border px-2.5 py-2 font-mono text-[10.5px] font-semibold outline-none focus:border-[#FF4D1C]"
-              style={{
-                borderColor: 'var(--sd-rule-soft)',
-                backgroundColor: 'var(--sd-surface)',
-                color: 'var(--sd-ink)'
-              }}
-              title="Used for Ask AGY copilot, news summarization, and hourly brief"
+            <label
+              htmlFor="sd-drawer-ai-model-select"
+              className="mb-2 block font-mono text-[10px] font-bold uppercase tracking-[0.12em] sd-text-accent"
             >
-              {modelOptions.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              {showMobileAi ? 'AI Model // Gemini API' : 'AI Model // agy.exe'}
+            </label>
+            <SignalSelect
+              id="sd-drawer-ai-model-select"
+              name="aiModel"
+              value={selectModelValue}
+              options={modelOptions.map((m) => ({ value: m.id, label: m.label }))}
+              onChange={(aiModel) => onUpdateConfig({ aiModel })}
+              tone="surface"
+              size="md"
+              suspended={!open}
+              title="Used for Ask AGY copilot, news summarization, and hourly brief"
+              className="w-full"
+            />
             {showMobileAi && (
-              <div className="mt-2.5 space-y-2 border p-2.5" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
-                <div className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.12em]">
-                  <KeyRound className="h-3 w-3 text-[#10B981]" />
+              <div className="mt-2.5 space-y-2.5 border p-3" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
+                <div className="flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.1em]">
+                  <KeyRound className="h-3.5 w-3.5 sd-text-positive" aria-hidden="true" />
                   <span>AI Connection (Optional)</span>
                 </div>
                 <input
                   type="url"
+                  name="aiProxyUrl"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="Tailscale Toprak AI proxy URL"
                   value={aiSettings.aiProxyUrl || ''}
                   onChange={(e) => {
                     const next = saveMobileAiSettings({ aiProxyUrl: e.target.value });
                     setAiSettings(next);
                   }}
-                  placeholder="Tailscale Toprak AI URL (https://toprak.tail4c4803.ts.net:8443/v1)"
-                  className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
+                  placeholder="https://your-host.ts.net:8443/v1…"
+                  className="w-full border px-2.5 py-2 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
                   style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
                 />
                 <input
                   type="password"
+                  name="aiProxyToken"
+                  autoComplete="off"
+                  aria-label="Proxy Bearer Token"
                   value={aiSettings.aiProxyToken || ''}
                   onChange={(e) => {
                     const next = saveMobileAiSettings({ aiProxyToken: e.target.value });
                     setAiSettings(next);
                   }}
-                  placeholder="Proxy Bearer Token (AI_SERVER_API_KEY)"
-                  className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
+                  placeholder="Proxy Bearer Token…"
+                  className="w-full border px-2.5 py-2 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
                   style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
                 />
                 <input
                   type="password"
+                  name="geminiApiKey"
+                  autoComplete="off"
+                  aria-label="Gemini API Key"
                   value={aiSettings.geminiApiKey || ''}
                   onChange={(e) => {
                     const next = saveMobileAiSettings({ geminiApiKey: e.target.value });
                     setAiSettings(next);
                   }}
-                  placeholder="Or Gemini API Key (BYOK)"
-                  className="w-full border px-2 py-1.5 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
+                  placeholder="Or Gemini API Key (BYOK)…"
+                  className="w-full border px-2.5 py-2 font-mono text-[11px] outline-none focus:border-[#FF4D1C]"
                   style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-bg)', color: 'var(--sd-ink)' }}
                 />
-                <div className="font-mono text-[8.5px] leading-snug" style={{ color: 'var(--sd-ink-muted)' }}>
-                  Tokens &amp; keys are encrypted via Android Keystore (excluded from backups). Leave empty for keyless mode.
+                <div className="font-mono text-[9.5px] leading-snug" style={{ color: 'var(--sd-ink-muted)' }}>
+                  Encrypted via Android Keystore and excluded from backups. Leave blank for keyless browsing.
                 </div>
               </div>
             )}
-            <div className="mt-1 font-mono text-[8.5px] uppercase tracking-[0.08em]" style={{ color: 'var(--sd-ink-muted)' }}>
-              Applies to Ask AGY, summaries &amp; hourly brief
+            <div className="mt-1.5 font-mono text-[9.5px]" style={{ color: 'var(--sd-ink-muted)' }}>
+              Applies to Ask AGY, summaries &amp; hourly brief.
             </div>
           </div>
 
           {/* Refresh Cadence */}
           <div>
-            <div className="mb-2 flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FF4D1C]">
-              <Clock className="h-3 w-3" />
-              Auto-Refresh Interval
+            <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] sd-text-accent">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Auto-Refresh Interval</span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {INTERVALS.map((mins) => {
@@ -319,45 +375,52 @@ const WidgetDrawer = React.memo(function WidgetDrawer({
                 return (
                   <button
                     key={mins}
+                    type="button"
+                    aria-pressed={active}
                     onClick={() => onUpdateConfig({ refreshIntervalMinutes: mins })}
-                    className={`border py-1.5 font-mono text-[10px] font-bold ${
-                      active ? 'border-[#FF4D1C] bg-[#FF4D1C] text-[#FAF7F0]' : 'opacity-70 hover:opacity-100'
+                    className={`sd-press-chip min-h-[36px] border py-1.5 font-mono text-[10px] font-bold ${
+                      active ? 'sd-accent-fill' : 'opacity-80 hover:opacity-100'
                     }`}
-                    style={!active ? { borderColor: 'var(--sd-rule-soft)' } : undefined}
+                    style={!active ? { borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' } : undefined}
                   >
                     {mins >= 60 ? `${mins / 60}H` : `${mins}M`}
                   </button>
                 );
               })}
             </div>
-            <div className="mt-2.5 flex items-center justify-between border px-3 py-2" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
-              <span className="font-mono text-[10px] uppercase tracking-[0.1em]">
+            <div className="mt-2.5 flex items-center justify-between border px-3 py-2.5" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
+              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em]">
                 Background Sync
               </span>
-              <button
-                onClick={() => onUpdateConfig({ autoRefreshEnabled: !config?.autoRefreshEnabled })}
-                className={`px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
-                  config?.autoRefreshEnabled ? 'bg-[#10B981] text-[#0E0E0D]' : 'border opacity-60'
-                }`}
-              >
-                {config?.autoRefreshEnabled ? 'ACTIVE' : 'PAUSED'}
-              </button>
+              <SwitchToggle
+                checked={Boolean(config?.autoRefreshEnabled)}
+                label="Toggle background sync"
+                tone="positive"
+                onChange={(next) => onUpdateConfig({ autoRefreshEnabled: next })}
+              />
             </div>
-            <div className="mt-2 flex items-center justify-between border px-3 py-2" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
-              <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em]">
-                {config?.notificationsEnabled ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3 opacity-50" />}
-                Alerts
+            <div className="mt-2 flex items-center justify-between border px-3 py-2.5" style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)' }}>
+              <span className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em]">
+                {config?.notificationsEnabled ? <Bell className="h-3.5 w-3.5" aria-hidden="true" /> : <BellOff className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />}
+                <span>Alerts</span>
               </span>
-              <button
-                onClick={() => onUpdateConfig({ notificationsEnabled: !config?.notificationsEnabled })}
-                className={`px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
-                  config?.notificationsEnabled ? 'bg-[#151412] text-[#F4F1EA]' : 'border opacity-60'
-                }`}
-              >
-                {config?.notificationsEnabled ? 'ON' : 'OFF'}
-              </button>
+              <SwitchToggle
+                checked={Boolean(config?.notificationsEnabled)}
+                label="Toggle alerts"
+                tone="ink"
+                onChange={(next) => onUpdateConfig({ notificationsEnabled: next })}
+              />
             </div>
           </div>
+        </div>
+
+        {/* Clean Version & Shortcuts Footer */}
+        <div
+          className="sd-drawer-footer-pad flex items-center justify-between border-t px-4 py-2.5 font-mono text-[9.5px]"
+          style={{ borderColor: 'var(--sd-rule-soft)', backgroundColor: 'var(--sd-surface)', color: 'var(--sd-ink-muted)' }}
+        >
+          <span>SignalDeck v1.2.0</span>
+          <span className="sd-desktop-only">Ctrl+K · Alt+1–5 · Esc</span>
         </div>
       </aside>
     </div>

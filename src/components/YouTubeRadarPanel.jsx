@@ -2,6 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { Play, Search, RefreshCw, Plus, X, MessageSquare } from 'lucide-react';
 import { formatRelativeTime } from '../lib/format';
 import MediaThumb from './player/MediaThumb';
+import SignalSelect from './SignalSelect';
+import CollapsePanel from './CollapsePanel';
+
+const CHANNEL_CATEGORY_OPTIONS = [
+  { value: 'MY SUBS', label: 'MY SUBS' },
+  { value: 'AI / TECH', label: 'AI / TECH' },
+  { value: 'MUSIC', label: 'MUSIC' }
+];
 
 function formatViews(n) {
   if (!n || Number.isNaN(Number(n))) return '';
@@ -115,14 +123,14 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
   };
 
   return (
-    <div className="hw-deck min-w-0 space-y-3 overflow-hidden p-2.5 sm:p-4">
+    <div className="hw-deck min-w-0 space-y-3 overflow-hidden p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2B2926] pb-3">
         <div>
-          <div className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#F4F1EA]">
+          <div className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
             TV // YouTube Channel Radar
           </div>
-          <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#8E897E]">
-            Click any video to play instantly inside the docked YouTube player — zero external tabs
+          <div className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#9E988C]">
+            Click any video to play inside the docked player
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -130,6 +138,7 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
             <button
               key={cat}
               type="button"
+              aria-pressed={!ytSearchResults && ytCategory === cat}
               onClick={() => {
                 setYtSearchResults(null);
                 setYtCategory(cat);
@@ -142,7 +151,7 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
               {cat}
             </button>
           ))}
-          <button type="button" onClick={() => setShowAddChannel((v) => !v)} className="hw-key flex items-center gap-1 px-2.5 py-1 font-mono text-[9px] font-bold uppercase text-[#10B981]">
+          <button type="button" aria-expanded={showAddChannel} onClick={() => setShowAddChannel((v) => !v)} className="hw-key flex items-center gap-1 px-2.5 py-1 font-mono text-[9px] font-bold uppercase text-[#10B981]">
             <Plus className="h-3 w-3" />
             Channel
           </button>
@@ -159,49 +168,57 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
             type="text"
             value={ytQuery}
             onChange={(e) => setYtQuery(e.target.value)}
-            placeholder="Search YouTube or paste any watch / playlist URL..."
-            className="w-full border border-[#35322E] bg-[#0B0B0A] py-2 pl-3 pr-8 font-mono text-[11px] text-[#F4F1EA] placeholder-[#656056] outline-none focus:border-[#FF4D1C]"
+            placeholder="Search YouTube or paste any watch / playlist URL…"
+            className="w-full border border-[#35322E] bg-[#0B0B0A] py-2 pl-3 pr-8 font-mono text-[11px] text-[#F4F1EA] placeholder-[#8E897E] outline-none focus:border-[#FF4D1C]"
           />
           {ytSearchResults && (
-            <button type="button" onClick={() => { setYtSearchResults(null); setYtQuery(''); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8E897E] hover:text-[#F4F1EA]">
-              <X className="h-3.5 w-3.5" />
+            <button type="button" aria-label="Clear search results" onClick={() => { setYtSearchResults(null); setYtQuery(''); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8E897E] transition-colors hover:text-[#F4F1EA]">
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
         <button type="submit" disabled={ytBusy} className="hw-key-active flex shrink-0 items-center gap-1.5 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] sm:px-4">
-          <Search className="h-3.5 w-3.5" />
-          {ytBusy ? '...' : 'SEARCH'}
+          <Search className="h-3.5 w-3.5" aria-hidden="true" />
+          {ytBusy ? '…' : 'SEARCH'}
         </button>
       </form>
 
-      {showAddChannel && (
+      <CollapsePanel open={showAddChannel} exitDurationMs={230}>
         <form onSubmit={handleAddChannel} className="hw-well flex flex-wrap items-center gap-2 p-2.5">
           <input
             type="text"
+            aria-label="YouTube channel handle or URL"
             value={channelInput}
             onChange={(e) => setChannelInput(e.target.value)}
             placeholder="@mkbhd or https://www.youtube.com/@channel"
             className="min-w-0 flex-1 border border-[#35322E] bg-[#0B0B0A] px-2.5 py-1.5 font-mono text-[10.5px] text-[#F4F1EA] outline-none focus:border-[#10B981] sm:min-w-[220px]"
           />
-          <select value={channelCat} onChange={(e) => setChannelCat(e.target.value)} className="border border-[#35322E] bg-[#0B0B0A] px-2 py-1.5 font-mono text-[10px] text-[#F4F1EA]">
-            <option value="MY SUBS">MY SUBS</option>
-            <option value="AI / TECH">AI / TECH</option>
-            <option value="MUSIC">MUSIC</option>
-          </select>
+          <SignalSelect
+            id="sd-radar-channel-cat"
+            name="channelCategory"
+            value={channelCat}
+            options={CHANNEL_CATEGORY_OPTIONS}
+            onChange={setChannelCat}
+            tone="dark"
+            size="sm"
+            ariaLabel="Channel category"
+            className="w-[126px] shrink-0"
+          />
           <button type="submit" disabled={ytBusy} className="hw-key-active px-3 py-1.5 font-mono text-[9.5px] font-bold uppercase">
-            {ytBusy ? 'ADDING...' : 'SUBSCRIBE'}
+            {ytBusy ? 'ADDING…' : 'SUBSCRIBE'}
           </button>
         </form>
-      )}
+      </CollapsePanel>
 
-      {ytErr && <div className="font-mono text-[9.5px] text-[#FF4D1C]">{ytErr}</div>}
+      {ytErr && <div role="alert" className="sd-panel-fade font-mono text-[9.5px] text-[#FF4D1C]">{ytErr}</div>}
 
       {!ytSearchResults && (
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
+            aria-pressed={ytChannelFilter === 'ALL'}
             onClick={() => setYtChannelFilter('ALL')}
-            className={`border px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.06em] ${
+            className={`sd-press-chip border px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.06em] ${
               ytChannelFilter === 'ALL' ? 'border-[#FF4D1C] bg-[#FF4D1C]/20 text-[#F4F1EA]' : 'border-[#2D2B27] text-[#8E897E]'
             }`}
           >
@@ -210,13 +227,13 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
           {allYtChannels.map((c) => {
             const active = ytChannelFilter === c.id;
             return (
-              <span key={c.id} className={`inline-flex items-center border ${active ? 'border-[#FF4D1C] bg-[#FF4D1C]/20 text-[#F4F1EA]' : 'border-[#2D2B27] text-[#9E988C]'}`}>
-                <button type="button" onClick={() => setYtChannelFilter(active ? 'ALL' : c.id)} className="px-2 py-0.5 font-mono text-[8.5px]">
+              <span key={c.id} className={`inline-flex items-center border transition-colors ${active ? 'border-[#FF4D1C] bg-[#FF4D1C]/20 text-[#F4F1EA]' : 'border-[#2D2B27] text-[#9E988C]'}`}>
+                <button type="button" aria-pressed={active} onClick={() => setYtChannelFilter(active ? 'ALL' : c.id)} className="px-2 py-0.5 font-mono text-[8.5px]">
                   {c.name}
                 </button>
                 {!c.builtin && (
-                  <button type="button" onClick={() => handleRemoveChannel(c.id)} className="border-l border-[#2D2B27] px-1 py-0.5 hover:text-[#FF4D1C]">
-                    <X className="h-2.5 w-2.5" />
+                  <button type="button" aria-label={`Remove channel ${c.name}`} onClick={() => handleRemoveChannel(c.id)} className="border-l border-[#2D2B27] px-1 py-0.5 transition-colors hover:text-[#FF4D1C]">
+                    <X className="h-2.5 w-2.5" aria-hidden="true" />
                   </button>
                 )}
               </span>
@@ -225,8 +242,24 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {displayedVideos.map((v, idx) => (
+      <div
+        key={`${ytSearchResults ? 'search' : ytCategory}-${ytChannelFilter}`}
+        className="sd-panel-fade grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+      >
+        {displayedVideos.length === 0 ? (
+          <div className="col-span-full flex flex-col items-center gap-2 border border-dashed border-[#3A3731] bg-[#141412] py-12 text-center">
+            <div className="font-mono text-[11px] font-semibold text-[#D4CFC5]">
+              {ytSearchResults ? 'No videos matched that search.' : 'No videos loaded yet.'}
+            </div>
+            <div className="font-mono text-[9.5px] text-[#9E988C]">
+              Tap RSS to pull fresh uploads or subscribe to a channel above.
+            </div>
+            <button type="button" onClick={handleRefresh} disabled={feedsRefreshing} className="hw-key mt-1 flex items-center gap-1.5 px-3 py-1.5 font-mono text-[9.5px] font-bold uppercase text-[#F4F1EA]">
+              <RefreshCw className={`h-3 w-3 ${feedsRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh Feeds
+            </button>
+          </div>
+        ) : displayedVideos.map((v, idx) => (
           <div key={v.videoId || v.id} className={`${idx >= 8 ? 'cv-radar-card ' : ''}group flex flex-col overflow-hidden border border-[#2B2926] bg-[#141413] transition-colors hover:border-[#FF4D1C]`}>
             <button type="button" onClick={() => onPlayVideoInDock?.(v.url)} className="relative aspect-video w-full overflow-hidden bg-black text-left">
               <MediaThumb
@@ -259,11 +292,12 @@ const YouTubeRadarPanel = React.memo(function YouTubeRadarPanel({
                   <span>{v.views ? `${formatViews(v.views)} · ` : ''}{v.publishedAt ? formatRelativeTime(v.publishedAt) : (v.publishedText || '').replace(' ago', '')}</span>
                   <button
                     type="button"
+                    aria-label={`Ask AGY about ${v.title}`}
                     onClick={() => onAskAboutMedia?.(`Discuss the YouTube video "${v.title}" by ${v.channel} in context of the AI benchmarks & news on my screen.`)}
-                    className="text-[#10B981] hover:brightness-125"
+                    className="text-[#10B981] transition-opacity hover:opacity-100"
                     title="Ask AGY about this video"
                   >
-                    <MessageSquare className="h-3 w-3" />
+                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
               </div>

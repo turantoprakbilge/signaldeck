@@ -99,27 +99,30 @@ const SignalTicker = React.memo(function SignalTicker({ aa, lmarena, markets, ne
         className="mx-5 inline-flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[10px] tracking-[0.06em]"
       >
         <span
+          aria-hidden="true"
           className="h-1.5 w-1.5 rounded-full"
           style={{
-            backgroundColor: it.hot ? '#FF4D1C' : it.accent || '#7A756B'
+            backgroundColor: it.hot ? '#FF5722' : it.accent || '#8E897E'
           }}
         />
         <span
           className="font-bold uppercase tracking-[0.1em]"
-          style={{ color: it.hot ? '#FF4D1C' : it.accent || '#B8B2A6' }}
+          style={{ color: it.hot ? '#FF7A4D' : it.accent || '#C9C4B8' }}
         >
           {it.tag}
         </span>
         <span className="font-sans text-[11px] font-medium text-[#F4F1EA]">
           {it.text}
         </span>
-        <span className="text-[#9E988C] tabular-nums">{it.metric}</span>
+        <span className="text-[#ABA599] tabular-nums">{it.metric}</span>
       </span>
     ));
 
   return (
     <div
-      className="flex h-[28px] shrink-0 items-center overflow-hidden border-b select-none"
+      role="region"
+      aria-label="Live signal ticker"
+      className="sd-ticker-bar flex h-[28px] shrink-0 items-center overflow-hidden border-b select-none"
       style={{
         backgroundColor: 'var(--sd-ticker-bg)',
         color: 'var(--sd-ticker-ink)',
@@ -128,12 +131,13 @@ const SignalTicker = React.memo(function SignalTicker({ aa, lmarena, markets, ne
     >
       <button
         type="button"
+        aria-pressed={paused}
         onClick={() => setPaused((p) => !p)}
-        className="z-10 flex h-full shrink-0 items-center gap-1.5 bg-[#FF4D1C] px-3 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[#FAF7F0] transition hover:brightness-110"
+        className="sd-ticker-btn z-10 flex h-full shrink-0 items-center gap-1.5 bg-[#BF320B] px-3 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#FAF7F0] transition-[filter] hover:brightness-110"
         title={paused ? 'Resume wire ticker' : 'Pause wire ticker'}
         aria-label={paused ? 'Resume wire ticker' : 'Pause wire ticker'}
       >
-        <span className={`h-1.5 w-1.5 rounded-full bg-[#FAF7F0] ${paused ? 'opacity-45' : 'animate-led-blink'}`} />
+        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full bg-[#FAF7F0] ${paused ? 'opacity-45' : 'animate-led-blink'}`} />
         {paused ? 'HOLD' : 'WIRE'}
       </button>
       <div className="ticker-viewport relative h-full flex-1 overflow-hidden">

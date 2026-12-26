@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
-  ChevronUp,
   Gauge,
   Radar,
   ScatterChart,
@@ -13,6 +12,8 @@ import {
   MessageSquare
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
+import CollapsePanel from './CollapsePanel';
+import { HardwareDeckSkeleton } from './SkeletonBlock';
 import { getOrgLogos } from '../lib/logos';
 import {
   formatContext,
@@ -237,8 +238,8 @@ function RadarCompareView({ candidates }) {
     <div className="space-y-4">
       {/* Selector Pills */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 font-mono text-[9px] uppercase tracking-[0.14em] text-[#8E897E]">
-          COMPARE (UP TO 4):
+        <span className="mr-1 font-mono text-[9.5px] uppercase tracking-[0.11em] text-[#A39E93]">
+          Compare (up to 4):
         </span>
         {candidates.slice(0, 10).map((m) => {
           const on = activeIds.includes(m.id);
@@ -247,11 +248,13 @@ function RadarCompareView({ candidates }) {
           return (
             <button
               key={m.id}
+              type="button"
+              aria-pressed={on}
               onClick={() => toggleModel(m.id)}
-              className={`flex items-center gap-1.5 border px-2 py-1 font-mono text-[9.5px] transition ${
+              className={`sd-press-chip flex items-center gap-1.5 border px-2 py-1 font-mono text-[9.5px] transition-colors ${
                 on
                   ? 'border-[#F4F1EA] bg-[#242320] text-[#F4F1EA]'
-                  : 'border-[#2E2C28] bg-[#141413] text-[#8E897E] hover:border-[#4A4740] hover:text-[#D5D0C5]'
+                  : 'border-[#2E2C28] bg-[#141413] text-[#9E988C] hover:border-[#59544B] hover:text-[#F4F1EA]'
               }`}
             >
               <BrandLogo
@@ -270,7 +273,12 @@ function RadarCompareView({ candidates }) {
       {/* Chart + Spec Table */}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="hw-well flex min-w-0 items-center justify-center overflow-hidden p-2 lg:col-span-6">
-          <svg viewBox="0 0 380 304" className="h-[240px] w-full max-w-[380px] sm:h-[280px]">
+          <svg
+            viewBox="0 0 380 304"
+            role="img"
+            aria-label={`5-axis benchmark radar comparing ${activeModels.map((m) => m.shortName).join(', ')}`}
+            className="h-[240px] w-full max-w-[380px] sm:h-[280px]"
+          >
             {staticRadarGrid}
 
             {/* Model Polygons */}
@@ -486,8 +494,8 @@ function FrontierMapView({ scatterModels }) {
                 y={y}
                 textAnchor="end"
                 dominantBaseline="middle"
-                fill="#7D786E"
-                fontSize="9"
+                fill="#A39E93"
+                fontSize="9.5"
                 fontFamily="JetBrains Mono, monospace"
               >
                 {val}
@@ -502,8 +510,8 @@ function FrontierMapView({ scatterModels }) {
               x={tk.x}
               y={H - pad.bottom + 14}
               textAnchor="middle"
-              fill="#7D786E"
-              fontSize="9"
+              fill="#A39E93"
+              fontSize="9.5"
               fontFamily="JetBrains Mono, monospace"
             >
               {tk.label}
@@ -514,10 +522,10 @@ function FrontierMapView({ scatterModels }) {
           x={pad.left + plotW / 2}
           y={H - 6}
           textAnchor="middle"
-          fill="#9E988C"
-          fontSize="9"
+          fill="#B5B0A5"
+          fontSize="9.5"
           fontFamily="JetBrains Mono, monospace"
-          letterSpacing="0.1em"
+          letterSpacing="0.08em"
         >
           {xMode === 'cost'
             ? 'BLENDED COST PER 1M TOKENS (USD, LOG SCALE — LEFT IS CHEAPER)'
@@ -587,10 +595,12 @@ function FrontierMapView({ scatterModels }) {
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#8E897E]">
+          <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#9E988C]">
             X-AXIS:
           </span>
           <button
+            type="button"
+            aria-pressed={xMode === 'cost'}
             onClick={() => setXMode('cost')}
             className={`px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] ${
               xMode === 'cost' ? 'hw-key-active' : 'hw-key'
@@ -599,6 +609,8 @@ function FrontierMapView({ scatterModels }) {
             COST ($/1M LOG)
           </button>
           <button
+            type="button"
+            aria-pressed={xMode === 'speed'}
             onClick={() => setXMode('speed')}
             className={`px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.1em] ${
               xMode === 'speed' ? 'hw-key-active' : 'hw-key'
@@ -607,7 +619,7 @@ function FrontierMapView({ scatterModels }) {
             SPEED (TOK/S)
           </button>
         </div>
-        <div className="flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.1em] text-[#8E897E]">
+        <div className="flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.1em] text-[#9E988C]">
           <span className="flex items-center gap-1.5">
             <span className="inline-block h-[2px] w-4 bg-[#FF4D1C]" />
             PARETO FRONTIER
@@ -618,7 +630,12 @@ function FrontierMapView({ scatterModels }) {
 
       {/* SVG Stage */}
       <div className="hw-well min-w-0 overflow-hidden p-2">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-[210px] w-full sm:h-[260px]">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label={`Pareto frontier scatter map plotting intelligence index versus ${xMode}`}
+          className="h-[210px] w-full sm:h-[260px]"
+        >
           {staticGrid}
 
           {/* Crosshair Reticle for Active Model */}
@@ -715,7 +732,11 @@ function FrontierMapView({ scatterModels }) {
 /* -------------------------------------------------------------------------- */
 /*  Main Artificial Analysis Hardware Instrument Deck                         */
 /* -------------------------------------------------------------------------- */
-const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data, onAskAboutModel }) {
+const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({
+  data,
+  loading = false,
+  onAskAboutModel
+}) {
   const [mode, setMode] = useState('matrix');
   const [sortKey, setSortKey] = useState('intelligence');
   const [familyOnly, setFamilyOnly] = useState(false);
@@ -800,17 +821,17 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
       {/* Top Anodized Instrument Header */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#2B2926] px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#FF4D1C] shadow-[0_0_8px_rgba(255,77,28,0.8)]" />
-            <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA] sm:text-[11px] sm:tracking-[0.16em]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#FF4D1C] shadow-[0_0_8px_rgba(255,77,28,0.8)]" />
+            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#F4F1EA]">
               Artificial Analysis // Top 10
             </span>
-            <span className="border border-[#3A3731] bg-[#21201D] px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.1em] text-[#FF4D1C]">
+            <span className="border border-[#43403A] bg-[#21201D] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[#FF7A4D]">
               {meta.indexVersion?.replace('Intelligence Index ', 'IDX ') || 'LIVE'}
             </span>
           </div>
-          <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-[#8E897E] sm:text-[9.5px] sm:tracking-[0.1em]">
-            {meta.totalModels || 0} live models · Intelligence · Speed · Cost · Latency
+          <div className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.07em] text-[#9E988C]">
+            {meta.totalModels || 0} live models · IQ · Speed · Cost · TTFT
           </div>
         </div>
 
@@ -822,6 +843,8 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
             return (
               <button
                 key={md.id}
+                type="button"
+                aria-pressed={active}
                 onClick={() => setMode(md.id)}
                 className={`flex items-center gap-1 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.08em] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-[9.5px] sm:tracking-[0.1em] ${
                   active ? 'hw-key-active' : 'hw-key'
@@ -836,8 +859,11 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
       </div>
 
       {/* Console Body */}
-      <div className="p-2.5 sm:p-4">
-        {mode === 'radar' ? (
+      <div className="p-3 sm:p-4">
+        <div key={mode} className="sd-panel-fade">
+        {loading && allModels.length === 0 ? (
+          <HardwareDeckSkeleton rows={7} />
+        ) : mode === 'radar' ? (
           <RadarCompareView candidates={radarCandidates} />
         ) : mode === 'frontier' ? (
           <FrontierMapView scatterModels={scatterModels} />
@@ -852,29 +878,31 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                   return (
                     <button
                       key={opt.id}
+                      type="button"
+                      aria-pressed={active}
                       onClick={() => setSortKey(opt.id)}
-                      className={`flex items-center gap-1 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.09em] ${
+                      className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.07em] ${
                         active ? 'hw-key-active' : 'hw-key'
                       }`}
                     >
-                      <Icon className="h-2.5 w-2.5" />
+                      <Icon className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       {opt.label}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setFamilyOnly((v) => !v)}
-                  className={`px-2 py-1 font-mono text-[9px] uppercase tracking-[0.09em] ${
-                    familyOnly ? 'border border-[#10B981] bg-[#10B981]/15 text-[#10B981]' : 'hw-key'
-                  }`}
-                  title="Deduplicate reasoning-level variants (max/xhigh/high) to 1 entry per model family"
-                >
-                  {familyOnly ? '1 / FAMILY' : 'ALL VARIANTS'}
-                </button>
-              </div>
+              <button
+                type="button"
+                aria-pressed={familyOnly}
+                onClick={() => setFamilyOnly((v) => !v)}
+                className={`sd-press-chip shrink-0 whitespace-nowrap px-2 py-1 font-mono text-[9px] uppercase tracking-[0.07em] ${
+                  familyOnly ? 'border border-[#10B981] bg-[#10B981]/15 text-[#34D399]' : 'hw-key'
+                }`}
+                title="Deduplicate reasoning-level variants (max/xhigh/high) to 1 entry per model family"
+              >
+                {familyOnly ? '1 / FAMILY' : 'ALL VARIANTS'}
+              </button>
             </div>
 
             {/* Lab Filter Pills */}
@@ -882,11 +910,13 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
               {availableOrgs.map((org) => (
                 <button
                   key={org}
+                  type="button"
+                  aria-pressed={orgFilter === org}
                   onClick={() => setOrgFilter(org)}
-                  className={`border px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.1em] transition ${
+                  className={`sd-press-chip shrink-0 whitespace-nowrap border px-2 py-1 font-mono text-[9px] uppercase tracking-[0.07em] sm:py-0.5 sm:tracking-[0.08em] ${
                     orgFilter === org
                       ? 'border-[#F4F1EA] bg-[#F4F1EA] font-bold text-[#141413]'
-                      : 'border-[#2E2C28] text-[#8E897E] hover:border-[#545049] hover:text-[#F4F1EA]'
+                      : 'border-[#2E2C28] text-[#A39E93] hover:border-[#545049] hover:text-[#F4F1EA]'
                   }`}
                 >
                   {org}
@@ -900,47 +930,53 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                 {podium.map((m) => {
                   const color = getOrgColor(m.orgLabel, m.creatorColor);
                   const logos = getOrgLogos(m.orgLabel, m.creatorLogo);
+                  const isExp = expandedId === m.id;
                   return (
-                    <div
+                    <button
                       key={`pod-${m.id}`}
-                      onClick={() => setExpandedId(expandedId === m.id ? null : m.id)}
-                      className="hw-well group relative cursor-pointer overflow-hidden p-3 transition hover:border-[#4D4941]"
+                      type="button"
+                      aria-expanded={isExp}
+                      onClick={() => setExpandedId(isExp ? null : m.id)}
+                      className={`hw-well group relative cursor-pointer overflow-hidden p-3 text-left transition-colors ${
+                        isExp ? 'border-[#FF4D1C] bg-[#141312]' : 'hover:border-[#59544B]'
+                      }`}
                     >
                       <div
+                        aria-hidden="true"
                         className="absolute inset-x-0 top-0 h-[2.5px]"
                         style={{ backgroundColor: color }}
                       />
-                      <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.12em]">
-                        <span className={`flex items-center gap-1.5 ${m.rank === 1 ? 'font-bold text-[#FF4D1C]' : 'text-[#8E897E]'}`}>
+                      <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.09em]">
+                        <span className={`flex items-center gap-1.5 ${m.rank === 1 ? 'font-bold text-[#FF7A4D]' : 'text-[#A8A397]'}`}>
                           <BrandLogo
                             src={logos.primary}
                             fallbackSrc={logos.fallback}
                             label={m.orgLabel}
                             color={color}
-                            size={16}
+                            size={17}
                           />
-                          #{String(m.rank).padStart(2, '0')} {m.orgLabel}
+                          <span>#{String(m.rank).padStart(2, '0')} {m.orgLabel}</span>
                         </span>
-                        <span className="text-[#6F6A60]">{formatContext(m.contextWindow)}</span>
+                        <span className="text-[#9E988C]">{formatContext(m.contextWindow)}</span>
                       </div>
-                      <div className="mt-1 truncate text-[12.5px] font-bold text-[#F4F1EA]">
+                      <div className="mt-1.5 truncate text-[13px] font-bold text-[#F4F1EA]">
                         {m.shortName}
                       </div>
-                      <div className="mt-2 flex items-baseline justify-between">
+                      <div className="mt-2 flex items-baseline justify-between gap-2">
                         <div className="flex items-baseline gap-1 font-mono tabular-nums">
                           <span className="text-[22px] font-bold leading-none text-[#F4F1EA]">
                             {formatMetricDisplay(m, sortKey)}
                           </span>
-                          <span className="text-[9px] uppercase text-[#8E897E]">
+                          <span className="text-[9.5px] uppercase text-[#9E988C]">
                             {formatMetricUnit(sortKey)}
                           </span>
                         </div>
-                        <span className="font-mono text-[9px] tabular-nums text-[#8E897E]">
+                        <span className="font-mono text-[9.5px] tabular-nums text-[#A8A397]">
                           {sortKey !== 'speed' && m.outputSpeed ? `${formatSpeed(m.outputSpeed)} t/s` : ''}
                           {sortKey === 'speed' ? `IQ ${m.intelligenceIndex.toFixed(1)}` : ''}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -949,21 +985,21 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
             {/* Top 10 Precision Instrument Rows */}
             <div className="border-t border-[#2B2926]">
               {/* Column Labels */}
-              <div className="hidden items-center gap-2 border-b border-[#252320] px-2 py-1.5 font-mono text-[8.5px] uppercase tracking-[0.12em] text-[#7D786E] md:grid md:grid-cols-[minmax(0,1fr)_88px_40px_42px_48px_60px]">
-                <div>MODEL / CREATOR</div>
-                <div>
+              <div className="sd-aa-col-grid hidden items-center gap-2 border-b border-[#252320] px-2 py-2 font-mono text-[9px] uppercase tracking-[0.1em] text-[#9E988C] md:grid">
+                <div>Model / Creator</div>
+                <div className="sd-aa-bar-col">
                   {sortKey === 'intelligence'
-                    ? 'IQ BAR'
-                    : `${SORT_OPTIONS.find((s) => s.id === sortKey)?.label} BAR`}
+                    ? 'IQ Bar'
+                    : `${SORT_OPTIONS.find((s) => s.id === sortKey)?.label} Bar`}
                 </div>
                 <div className="text-right">IQ</div>
-                <div className="text-right">TOK/S</div>
+                <div className="text-right">Tok/s</div>
                 <div className="text-right">$/1M</div>
                 <div className="text-right">TTFT</div>
               </div>
 
               {top10.length === 0 ? (
-                <div className="py-10 text-center font-mono text-[11px] text-[#8E897E]">
+                <div className="py-10 text-center font-mono text-[11px] text-[#A39E93]">
                   No Artificial Analysis models match this filter.
                 </div>
               ) : (
@@ -986,8 +1022,10 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                     return (
                       <div key={m.id}>
                         <button
+                          type="button"
+                          aria-expanded={isExpanded}
                           onClick={() => setExpandedId(isExpanded ? null : m.id)}
-                          className={`grid w-full grid-cols-12 items-center gap-2 px-2 py-2.5 text-left transition md:grid-cols-[minmax(0,1fr)_88px_40px_42px_48px_60px] ${
+                          className={`sd-aa-col-grid grid w-full grid-cols-12 items-center gap-2 px-2 py-2.5 text-left transition-colors duration-150 md:grid ${
                             isExpanded ? 'bg-[#1E1D1B]' : 'hover:bg-[#191816]'
                           }`}
                         >
@@ -995,38 +1033,38 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                           <div className="col-span-8 flex min-w-0 items-center gap-1.5 sm:gap-2 md:col-span-1">
                             <span
                               className={`w-4 shrink-0 font-mono text-[10px] font-bold tabular-nums sm:w-5 ${
-                                m.rank === 1 ? 'text-[#FF4D1C]' : 'text-[#7D786E]'
+                                m.rank === 1 ? 'text-[#FF7A4D]' : 'text-[#9E988C]'
                               }`}
                             >
                               {String(m.rank).padStart(2, '0')}
                             </span>
-                            <span className="h-5 w-[3px] shrink-0" style={{ backgroundColor: color }} />
+                            <span aria-hidden="true" className="h-5 w-[3px] shrink-0" style={{ backgroundColor: color }} />
                             <BrandLogo
                               src={logos.primary}
                               fallbackSrc={logos.fallback}
                               label={m.orgLabel}
                               color={color}
-                              size={18}
+                              size={19}
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <span className="truncate text-[11.5px] font-semibold text-[#F4F1EA] sm:text-[12px]">
+                                <span className="truncate text-[12px] font-semibold text-[#F4F1EA] sm:text-[12.5px]">
                                   {m.shortName}
                                 </span>
                                 {m.isOpenWeights && (
-                                  <span className="shrink-0 border border-[#10B981]/50 px-1 font-mono text-[7.5px] uppercase text-[#10B981]">
-                                    OPEN
+                                  <span className="shrink-0 border border-[#34D399]/60 px-1 font-mono text-[8.5px] uppercase text-[#34D399]">
+                                    Open
                                   </span>
                                 )}
                               </div>
-                              <div className="flex min-w-0 items-center gap-1 truncate font-mono text-[8.5px] text-[#7D786E] sm:gap-1.5 sm:text-[9px]">
+                              <div className="flex min-w-0 items-center gap-1.5 truncate font-mono text-[9px] text-[#9E988C] sm:text-[9.5px]">
                                 <span className="truncate">{m.creator}</span>
-                                <span>·</span>
+                                <span aria-hidden="true">·</span>
                                 <span className="shrink-0">{formatContext(m.contextWindow)}</span>
                                 {m.isReasoning && (
                                   <>
-                                    <span>·</span>
-                                    <span className="shrink-0 text-[#A39E93]">RSN</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="shrink-0 text-[#C9C4B8]">RSN</span>
                                   </>
                                 )}
                               </div>
@@ -1034,103 +1072,117 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
                           </div>
 
                           {/* Analog Segmented Bar */}
-                          <div className="hidden items-center gap-2 md:flex">
+                          <div className="sd-aa-bar-col hidden items-center gap-2 md:flex">
                             <div className="hw-tick-track relative h-3 flex-1 overflow-hidden bg-[#0D0D0C]">
                               <div
                                 className="sd-bar-fill h-full w-full"
                                 style={{
                                   transform: `scaleX(${Math.max(0.02, barPct / 100)})`,
                                   backgroundColor: m.rank === 1 ? '#FF4D1C' : color,
-                                  opacity: 0.92
+                                  opacity: 0.94
                                 }}
                               />
                             </div>
                           </div>
 
                           {/* Numeric Readouts */}
-                          <div className="hidden whitespace-nowrap text-right font-mono text-[11px] font-bold tabular-nums text-[#F4F1EA] md:block">
+                          <div className="hidden whitespace-nowrap text-right font-mono text-[11.5px] font-bold tabular-nums text-[#F4F1EA] md:block">
                             {m.intelligenceIndex.toFixed(1)}
                           </div>
-                          <div className="hidden whitespace-nowrap text-right font-mono text-[10.5px] tabular-nums text-[#10B981] md:block">
+                          <div className="hidden whitespace-nowrap text-right font-mono text-[11px] tabular-nums text-[#34D399] md:block">
                             {formatSpeed(m.outputSpeed)}
                           </div>
-                          <div className="hidden whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-[#F59E0B] md:block">
+                          <div className="hidden whitespace-nowrap text-right font-mono text-[10.5px] tabular-nums text-[#FBBF24] md:block">
                             {formatPrice(m.blendedPrice)}
                           </div>
-                          <div className="hidden items-center justify-end gap-0.5 whitespace-nowrap text-right font-mono text-[9.5px] tabular-nums text-[#A39E93] md:flex">
+                          <div className="hidden items-center justify-end gap-1 whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-[#B5B0A5] md:flex">
                             <span>{formatLatency(m.ttft)}</span>
-                            {isExpanded ? (
-                              <ChevronUp className="h-3 w-3 shrink-0 text-[#FF4D1C]" />
-                            ) : (
-                              <ChevronDown className="h-3 w-3 shrink-0 opacity-40" />
-                            )}
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+                                isExpanded ? 'rotate-180 text-[#FF7A4D] opacity-100' : 'opacity-55'
+                              }`}
+                            />
                           </div>
 
                           {/* Mobile compact readout */}
-                          <div className="col-span-4 flex items-center justify-end gap-1.5 font-mono text-[11px] tabular-nums md:hidden">
+                          <div className="col-span-4 flex items-center justify-end gap-1.5 font-mono text-[11.5px] tabular-nums md:hidden">
                             <span className="font-bold text-[#F4F1EA]">
                               {formatMetricDisplay(m, sortKey)}
                             </span>
-                            <span className="text-[8.5px] text-[#8E897E]">
+                            <span className="text-[9px] text-[#9E988C]">
                               {formatMetricUnit(sortKey)}
                             </span>
-                            {isExpanded ? (
-                              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#FF4D1C]" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
-                            )}
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+                                isExpanded ? 'rotate-180 text-[#FF7A4D] opacity-100' : 'opacity-65'
+                              }`}
+                            />
                           </div>
                         </button>
 
                         {/* Expanded Sub-Benchmark Telemetry Drawer */}
-                        {isExpanded && (
-                          <div className="animate-fade-in border-t border-[#2E2C28] bg-[#0E0E0D] px-2.5 py-2.5 sm:px-4 sm:py-3">
-                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8E897E]">
+                        <CollapsePanel open={isExpanded} lazyMount={true} exitDurationMs={230}>
+                          <div className="border-t border-[#2E2C28] bg-[#0D0D0C] px-3 py-3 sm:px-4">
+                            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.09em] text-[#A8A397]">
                               <span>Sub-Benchmark Telemetry — {m.name}</span>
                               <div className="flex items-center gap-3">
-                                <span>
-                                  IN {formatPrice(m.priceInput)} · OUT {formatPrice(m.priceOutput)} / 1M
+                                <span className="tabular-nums">
+                                  In {formatPrice(m.priceInput)} · Out {formatPrice(m.priceOutput)} / 1M
                                 </span>
                                 {onAskAboutModel && (
                                   <button
+                                    type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onAskAboutModel(m);
                                     }}
-                                    className="hw-key flex items-center gap-1 px-2 py-0.5 text-[8.5px] font-bold text-[#10B981] hover:border-[#10B981]"
+                                    className="hw-key flex items-center gap-1 px-2 py-1 text-[9px] font-bold text-[#34D399] hover:border-[#34D399]"
                                   >
-                                    <MessageSquare className="h-2.5 w-2.5" />
-                                    ASK AGY
+                                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                                    <span>Ask AGY</span>
                                   </button>
                                 )}
                               </div>
                             </div>
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                               {[
-                                { label: 'FRONTIERCODE 2.0', val: subs.frontierCode !== null && subs.frontierCode !== undefined ? `${subs.frontierCode}%` : '—' },
-                                { label: 'TERMINAL-BENCH 4.1', val: subs.terminalBench !== null && subs.terminalBench !== undefined ? `${subs.terminalBench}%` : '—' },
-                                { label: 'HLE DIAMOND', val: subs.hleDiamond !== null && subs.hleDiamond !== undefined ? `${subs.hleDiamond}%` : '—' },
-                                { label: 'FRONTIER PHYSICS', val: subs.frontierPhysics !== null && subs.frontierPhysics !== undefined ? `${subs.frontierPhysics}%` : '—' },
-                                { label: 'AUTOMATION BENCH', val: subs.automationBench !== null && subs.automationBench !== undefined ? `${subs.automationBench}%` : '—' },
-                                { label: 'OMNISCIENCE', val: m.omniscience !== null ? `${m.omniscience}` : '—' },
-                                { label: 'COST / TASK', val: m.costPerTask !== null ? `$${m.costPerTask.toFixed(2)}` : '—' },
-                                { label: 'TIME / TASK', val: m.timePerTaskMin !== null ? `${m.timePerTaskMin}m` : '—' }
+                                { label: 'FrontierCode 2.0', val: subs.frontierCode !== null && subs.frontierCode !== undefined ? `${subs.frontierCode}%` : '—', pct: typeof subs.frontierCode === 'number' ? subs.frontierCode : null },
+                                { label: 'Terminal-Bench 4.1', val: subs.terminalBench !== null && subs.terminalBench !== undefined ? `${subs.terminalBench}%` : '—', pct: typeof subs.terminalBench === 'number' ? subs.terminalBench : null },
+                                { label: 'HLE Diamond', val: subs.hleDiamond !== null && subs.hleDiamond !== undefined ? `${subs.hleDiamond}%` : '—', pct: typeof subs.hleDiamond === 'number' ? subs.hleDiamond : null },
+                                { label: 'Frontier Physics', val: subs.frontierPhysics !== null && subs.frontierPhysics !== undefined ? `${subs.frontierPhysics}%` : '—', pct: typeof subs.frontierPhysics === 'number' ? subs.frontierPhysics : null },
+                                { label: 'Automation Bench', val: subs.automationBench !== null && subs.automationBench !== undefined ? `${subs.automationBench}%` : '—', pct: typeof subs.automationBench === 'number' ? subs.automationBench : null },
+                                { label: 'Omniscience', val: m.omniscience !== null ? `${m.omniscience}` : '—', pct: null },
+                                { label: 'Cost / Task', val: m.costPerTask !== null ? `$${m.costPerTask.toFixed(2)}` : '—', pct: null },
+                                { label: 'Time / Task', val: m.timePerTaskMin !== null ? `${m.timePerTaskMin}m` : '—', pct: null }
                               ].map((tile) => (
                                 <div
                                   key={tile.label}
-                                  className="border border-[#252320] bg-[#161513] px-2.5 py-2"
+                                  className="border border-[#292723] bg-[#161513] px-2.5 py-2"
                                 >
-                                  <div className="font-mono text-[8px] uppercase tracking-[0.1em] text-[#7D786E]">
+                                  <div className="font-mono text-[8.5px] uppercase tracking-[0.08em] text-[#9E988C]">
                                     {tile.label}
                                   </div>
-                                  <div className="mt-0.5 font-mono text-[13px] font-bold tabular-nums text-[#F4F1EA]">
+                                  <div className="mt-0.5 font-mono text-[13.5px] font-bold tabular-nums text-[#F4F1EA]">
                                     {tile.val}
                                   </div>
+                                  {tile.pct !== null && (
+                                    <div className="mt-1.5 h-[3px] w-full overflow-hidden bg-[#0A0A09]" aria-hidden="true">
+                                      <div
+                                        className="sd-bar-fill h-full w-full"
+                                        style={{
+                                          transform: `scaleX(${Math.max(0.03, Math.min(1, tile.pct / 100))})`,
+                                          backgroundColor: m.rank === 1 ? '#FF4D1C' : color
+                                        }}
+                                      />
+                                    </div>
+                                  )}
                                 </div>
                               ))}
                             </div>
                           </div>
-                        )}
+                        </CollapsePanel>
                       </div>
                     );
                   })}
@@ -1139,6 +1191,7 @@ const ArtificialAnalysisDeck = React.memo(function ArtificialAnalysisDeck({ data
             </div>
           </div>
         )}
+        </div>
       </div>
     </section>
   );

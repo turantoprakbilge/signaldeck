@@ -44,7 +44,7 @@ jobs:
           PKG_VER=$(node -p "require('./package.json').version")
           SHORT_SHA=$(git rev-parse --short HEAD)
           UPDATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          MIN_NATIVE=$(node -e "const fs=require('fs');const g=fs.readFileSync('android/app/build.gradle','utf8');const m=g.match(/versionCode\s+(\d+)/);console.log(m?Number(m[1]):10100);")
+          MIN_NATIVE=$(node -e "const fs=require('fs');const g=fs.readFileSync('android/app/build.gradle','utf8');const m=g.match(/versionCode\s+(\d+)/);console.log(m?Number(m[1]):10200);")
           cat > ota-out/ota-manifest.json <<EOF
           {
             "appVersion": "${PKG_VER}",

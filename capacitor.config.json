@@ -7,13 +7,17 @@
   },
   "android": {
     "webContentsDebuggingEnabled": false,
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "backgroundColor": "#f1ece1"
   },
   "plugins": {
     "StatusBar": {
       "overlaysWebView": false,
-      "backgroundColor": "#f2eee4",
+      "backgroundColor": "#f1ece1",
       "style": "LIGHT"
+    },
+    "SystemBars": {
+      "initialViewportFitValueHint": "cover"
     }
   }
 }
