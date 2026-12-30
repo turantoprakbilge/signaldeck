@@ -227,6 +227,13 @@ function syncMediaBridgePolling() {
 
 function getCleanChromeUA() {
   const chromeVer = process.versions.chrome || '134.0.0.0';
+  if (process.platform === 'darwin') {
+    return `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
+  }
+  if (process.platform === 'linux') {
+    const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+    return `Mozilla/5.0 (X11; Linux ${arch}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
+  }
   return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
 }
 

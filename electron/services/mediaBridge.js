@@ -11,6 +11,7 @@ const { shell } = require('electron');
 const BRIDGE_SCRIPT = path.join(__dirname, 'smtc-bridge.ps1');
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
 
 const PLATFORM_META = {
   spotify: { id: 'spotify', label: 'Spotify', short: 'SPOTIFY', color: '#1DB954' },
@@ -26,24 +27,36 @@ function findPreferredBrowser() {
         { name: 'Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
         { name: 'Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' }
       ]
-    : [
-        { name: 'Brave', path: 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe' },
-        {
-          name: 'Brave',
-          path: process.env.LOCALAPPDATA
-            ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
-            : ''
-        },
-        { name: 'Chrome', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
-        {
-          name: 'Chrome',
-          path: process.env.LOCALAPPDATA
-            ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
-            : ''
-        },
-        { name: 'Edge', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
-        { name: 'Edge', path: 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe' }
-      ].filter((c) => c.path);
+    : IS_LINUX
+      ? [
+          { name: 'Brave', path: '/usr/bin/brave-browser' },
+          { name: 'Brave', path: '/usr/bin/brave' },
+          { name: 'Brave', path: '/snap/bin/brave' },
+          { name: 'Chrome', path: '/usr/bin/google-chrome' },
+          { name: 'Chromium', path: '/usr/bin/chromium' },
+          { name: 'Chromium', path: '/usr/bin/chromium-browser' },
+          { name: 'Chromium', path: '/snap/chromium/current/usr/lib/chromium-browser/chrome' },
+          { name: 'Chromium', path: '/snap/bin/chromium' },
+          { name: 'Edge', path: '/usr/bin/microsoft-edge' }
+        ]
+      : [
+          { name: 'Brave', path: 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe' },
+          {
+            name: 'Brave',
+            path: process.env.LOCALAPPDATA
+              ? path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
+              : ''
+          },
+          { name: 'Chrome', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
+          {
+            name: 'Chrome',
+            path: process.env.LOCALAPPDATA
+              ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+              : ''
+          },
+          { name: 'Edge', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
+          { name: 'Edge', path: 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe' }
+        ].filter((c) => c.path);
   return candidates.find((c) => fs.existsSync(c.path)) || null;
 }
 
@@ -131,8 +144,10 @@ class MediaBridge {
     process.once('exit', this.exitHandler);
     this.macTimer = null;
     this.macPolling = false;
+    this.linuxTimer = null;
+    this.linuxPolling = false;
     this.state = {
-      available: IS_WIN || IS_MAC,
+      available: IS_WIN || IS_MAC || IS_LINUX,
       connected: false,
       activeSession: null,
       sessions: [],
@@ -240,9 +255,78 @@ class MediaBridge {
     return true;
   }
 
+  startLinuxPoller() {
+    if (this.linuxTimer || this.stopping) return;
+    const fmt = '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{album}}\t{{position}}\t{{mpris:length}}\t{{mpris:artUrl}}';
+    const poll = () => {
+      if (this.stopping || this.pollingPaused || this.linuxPolling) return;
+      this.linuxPolling = true;
+      execFile('playerctl', ['-a', 'metadata', '--format', fmt], { timeout: 2500 }, (err, stdout) => {
+        this.linuxPolling = false;
+        if (this.stopping) return;
+        if (err) {
+          this.handleLine(JSON.stringify({ type: 'state', sessions: [], windowHints: [] }));
+          return;
+        }
+        const lines = String(stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
+        const sessions = lines.map((line, idx) => {
+          const [player = '', rawStatus = '', title = '', artist = '', album = '', posUs = '0', lenUs = '0', artUrl = ''] = line.split('\t');
+          const status = rawStatus === 'Playing' ? 'Playing' : (rawStatus === 'Paused' ? 'Paused' : 'Stopped');
+          return {
+            id: `mpris:${player || idx}`,
+            appId: player || 'Media Player',
+            isCurrent: status === 'Playing',
+            status,
+            title,
+            artist,
+            album,
+            positionSec: Math.max(0, (Number(posUs) || 0) / 1e6),
+            durationSec: Math.max(0, (Number(lenUs) || 0) / 1e6),
+            canPlayPause: true,
+            canNext: true,
+            canPrev: true,
+            canSeek: true,
+            thumbnailKey: artUrl || '',
+            thumbnailDataUrl: /^https?:|^file:/i.test(artUrl || '') ? artUrl : null
+          };
+        });
+        this.handleLine(JSON.stringify({ type: 'state', sessions, windowHints: [] }));
+      });
+    };
+    poll();
+    this.linuxTimer = setInterval(poll, 2500);
+    if (this.linuxTimer.unref) this.linuxTimer.unref();
+  }
+
+  controlLinux(action, value) {
+    const activeId = String(this.selectedSessionId || this.state.activeSession?.id || '');
+    const player = activeId.startsWith('mpris:') ? activeId.slice('mpris:'.length) : '';
+    const args = player ? ['-p', player] : [];
+    const cmdMap = {
+      playPause: ['play-pause'],
+      play: ['play'],
+      pause: ['pause'],
+      next: ['next'],
+      prev: ['previous'],
+      stop: ['stop']
+    };
+    let tail = cmdMap[action];
+    if (action === 'seek') {
+      const sec = Math.max(0, Number(value) || 0);
+      tail = ['position', sec.toFixed(1)];
+    }
+    if (!tail) return false;
+    execFile('playerctl', [...args, ...tail], { timeout: 2500 }, () => {});
+    return true;
+  }
+
   start() {
     if (IS_MAC) {
       this.startMacPoller();
+      return;
+    }
+    if (IS_LINUX) {
+      this.startLinuxPoller();
       return;
     }
     if (!IS_WIN || this.proc || this.stopping) return;
@@ -446,6 +530,7 @@ class MediaBridge {
     const allowed = new Set(['playPause', 'play', 'pause', 'next', 'prev', 'stop', 'seek']);
     if (!allowed.has(action)) return false;
     if (IS_MAC) return this.controlMac(action, value);
+    if (IS_LINUX) return this.controlLinux(action, value);
     const sessionId = this.selectedSessionId || this.state.activeSession?.id || '';
     const payload = { cmd: action, sessionId };
     if (action === 'seek') {
@@ -516,6 +601,10 @@ class MediaBridge {
     if (this.macTimer) {
       clearInterval(this.macTimer);
       this.macTimer = null;
+    }
+    if (this.linuxTimer) {
+      clearInterval(this.linuxTimer);
+      this.linuxTimer = null;
     }
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
