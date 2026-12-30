@@ -1,5 +1,6 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const AGY_MODEL_ID = 'gemini-helium-low';
@@ -50,7 +51,18 @@ function resolveGeminiApiKey() {
       cachedRegKey = '';
     }
   }
-  return cachedRegKey || '';
+  if (cachedRegKey) return cachedRegKey;
+  try {
+    const vaultPath = process.platform === 'win32'
+      ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DeckApps', 'ai-vault.json')
+      : path.join(os.homedir(), '.deckapps', 'ai-vault.json');
+    if (fs.existsSync(vaultPath)) {
+      const parsed = JSON.parse(fs.readFileSync(vaultPath, 'utf8'));
+      const vk = String(parsed?.geminiApiKey || '').trim();
+      if (vk) return vk;
+    }
+  } catch {}
+  return '';
 }
 
 function hasGeminiApiKey() {
